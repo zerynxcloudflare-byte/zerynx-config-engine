@@ -18,7 +18,7 @@ export function parseVlessRequest(input:Uint8Array):VlessRequest {
  return {version,uuid,hostname,port,payload:input.subarray(offset)};
 }
 export function isAllowedVlessDestination(hostname:string,port:number):boolean {
- const ports=new Set([80,443,2052,2082,2083,2086,2095,2096,8080,8081,8443,8888,5222,5223,5228,10000]);if(!ports.has(port))return false;
+ const ports=new Set([80,443,2052,2082,2083,2086,2095,2096,8080,8081,8443,8888,5222,5223,5228,10000,4242,4243]);if(!ports.has(port))return false;
  const h=hostname.toLowerCase().replace(/^\[|\]$/g,"");
  if(!h||h==="localhost"||h.endsWith(".localhost")||h.endsWith(".local")||h.endsWith(".internal"))return false;
  const p=h.split(".");
