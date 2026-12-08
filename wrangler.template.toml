@@ -1,5 +1,31 @@
 name = "zerynx-vless-prod"
-main = "src/minimal-probe.ts"
+main = "src/index.ts"
 compatibility_date = "2026-12-08"
 workers_dev = true
 minify = true
+
+[observability]
+enabled = true
+head_sampling_rate = 0.1
+
+[vars]
+APP_ENV = "production"
+ALLOWED_ORIGINS = "https://zerynxit.github.io"
+NODE_HOST_ALLOWLIST = ""
+MAX_REQUEST_BODY_BYTES = "16384"
+RADAR_MAX_NODES = "40"
+RADAR_TIMEOUT_MS = "3000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "zerynx-config-engine"
+database_id = "__D1_DATABASE_ID__"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "RATE_LIMIT"
+id = "__RATE_LIMIT_KV_ID__"
+
+[[kv_namespaces]]
+binding = "BOT_STATE"
+id = "__BOT_STATE_KV_ID__"
