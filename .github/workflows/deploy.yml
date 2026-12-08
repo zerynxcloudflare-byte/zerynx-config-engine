@@ -104,15 +104,21 @@ jobs:
             printf '%s' "$WORKER_USAGE_INGEST_TOKEN" | npx wrangler secret put USAGE_INGEST_TOKEN --config wrangler.toml
           fi
 
-      - name: Smoke test no-binding Worker runtime
+      - name: Smoke test Worker request and binding arguments
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           const response = await fetch(process.env.WORKER_BASE_URL, { signal: AbortSignal.timeout(10000) });
           const body = await response.text();
-          console.log('No-binding Worker probe:', response.status, body);
+          console.log('Worker request/binding probe:', response.status, body);
           assert.equal(response.status, 200);
-          assert.equal(body, 'ZERYNX_MINIMAL_WORKER_OK');
+          const data = JSON.parse(body);
+          assert.equal(data.ok, true);
+          assert.equal(data.env_present, true);
+          assert.equal(data.db, true);
+          assert.equal(data.rate_limit, true);
+          assert.equal(data.bot_state, true);
+          assert.equal(data.allowed_origins, 'https://zerynxit.github.io');
           NODE
 
       - name: Test subscription issuance and subscription-link retrieval
