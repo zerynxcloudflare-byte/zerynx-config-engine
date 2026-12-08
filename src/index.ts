@@ -170,7 +170,7 @@ async function capacity(env: Env): Promise<Response> {
       {server_code:"GB",country_code:"GB",name:"United Kingdom",quota_gb:50,capacity:5},
       {server_code:"US",country_code:"GB",name:"United States",quota_gb:30,capacity:10},
       {server_code:"TR",country_code:"GB",name:"Türkiye",quota_gb:15,capacity:20}
-    ].map(p=>{const active_accounts=counts.get(p.server_code)||0;const real_capacity=p.server_code==="DE"?2:p.capacity;const display_accounts=p.server_code==="DE"?Math.min(p.capacity,3+active_accounts):active_accounts;return {...p,active_accounts,display_accounts,issuance_enabled:active_accounts<real_capacity,availability:active_accounts<real_capacity?"available":"capacity_reached"};});
+    ].map(p=>{const active_accounts=counts.get(p.server_code)||0;const reserved_accounts=p.server_code==="DE"?1:0;const real_capacity=p.capacity-reserved_accounts;const display_accounts=reserved_accounts+active_accounts;return {...p,active_accounts,display_accounts,issuance_enabled:active_accounts<real_capacity,availability:active_accounts<real_capacity?"available":"capacity_reached"};});
     return json({ok:true,checked_at:now,plans});
   } catch { return json({ok:false,error:"CAPACITY_QUERY_FAILED"},503); }
 }
@@ -226,6 +226,7 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const quotaBytes=vipUnlimited?null:plan.quota,unlimitedExpiry=vipNoExpiry;
   const createdAt=new Date().toISOString();
   const expiresAt=unlimitedExpiry?"9999-12-31T23:59:59.000Z":new Date(Date.now()+7*86400000).toISOString();
+  const ownerIp=request.headers.get("CF-Connecting-IP")||"";if(!ownerIp)return json({ok:false,error:"CLIENT_IP_UNAVAILABLE"},503);const ownerIpHash=await sha256("zerynx-owner-ip:"+ownerIp);
   const id=crypto.randomUUID(),userId=crypto.randomUUID();
   const token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
   const clientUuid=crypto.randomUUID(),tokenHash=await sha256(token),uuidHash=await sha256(clientUuid.toLowerCase());
@@ -234,7 +235,7 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const countryCode=serverCode==="DE"?"DE":"GB",planCode=plan.quotaGb+"GB";
   try{
     const statements=[
-      env.DB!.prepare("INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code,server_code,unlimited_expiry,created_at) VALUES (?,?,?,'active',?,?,0,?,?,?,?)").bind(id,userId,tokenHash,expiresAt,quotaBytes,countryCode,serverCode,unlimitedExpiry?1:0,createdAt),
+      env.DB!.prepare("INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code,server_code,unlimited_expiry,created_at,owner_ip_hash) VALUES (?,?,?,'active',?,?,0,?,?,?,?,?)").bind(id,userId,tokenHash,expiresAt,quotaBytes,countryCode,serverCode,unlimitedExpiry?1:0,createdAt,ownerIpHash),
       env.DB!.prepare("INSERT INTO client_credentials (id,subscription_id,uuid_hash) VALUES (?,?,?)").bind(crypto.randomUUID(),id,uuidHash),
       ...configUris.map((uri,i)=>env.DB!.prepare("INSERT INTO config_profiles (id,subscription_id,protocol,display_name,config_uri,enabled) VALUES (?,?,'vless-ws-tls',?,?,1)").bind(crypto.randomUUID(),id,"ZERYNX "+tag+" · Profile "+String(i+1).padStart(2,"0"),uri)),
       env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.created',?,?)").bind(crypto.randomUUID(),id,JSON.stringify({server_code:serverCode,plan_code:planCode,validity_days:unlimitedExpiry?null:7,vip:vipUnlimited?"unlimited":vipNoExpiry?"expiry_only":"none"}))
@@ -370,6 +371,44 @@ async function enforceRateLimit(request: Request, env: Env, bucket: string, limi
   return null;
 }
 
+
+async function validateVip(request: Request, env: Env): Promise<Response> {
+  const body=await readJson(request,env);if(!body)return json({ok:false,error:"INVALID_JSON_OR_BODY_TOO_LARGE"},400);
+  const code=typeof body.code==="string"?body.code.trim():"";
+  if(!code||code.length>128)return json({ok:false,error:"INVALID_VIP_CODE"},400);
+  if(code.toUpperCase()==="DELETE ALL")return json({ok:true,type:"delete_all"});
+  const digest=await sha256(code);
+  if(digest==="a1a90343c964f4c58555d5ea78cf5e863d27e989646af0ce5b797904a2c2e8f9")return json({ok:true,type:"unlimited"});
+  if(digest==="1f6a138f8629fe94feff829a4f3037c850b0260b2dbc13262816bf37926caf9")return json({ok:true,type:"expiry_only"});
+  return json({ok:false,error:"INVALID_VIP_CODE"},400);
+}
+async function deleteAllForIp(request: Request, env: Env): Promise<Response> {
+  const db=dbUnavailable(env);if(db)return db;
+  const body=await readJson(request,env);if(!body)return json({ok:false,error:"INVALID_JSON_OR_BODY_TOO_LARGE"},400);
+  const code=typeof body.code==="string"?body.code.trim():"";
+  if(code.toUpperCase()!=="DELETE ALL")return json({ok:false,error:"INVALID_VIP_CODE"},400);
+  const ip=request.headers.get("CF-Connecting-IP")||"";
+  if(!ip)return json({ok:false,error:"CLIENT_IP_UNAVAILABLE"},503);
+  const ownerIpHash=await sha256("zerynx-owner-ip:"+ip);
+  try {
+    const rows=await env.DB!.prepare("SELECT id FROM subscriptions WHERE owner_ip_hash=? AND status!='revoked'").bind(ownerIpHash).all<{id:string}>();
+    const ids=(rows.results||[]).map(x=>x.id);
+    if(ids.length) {
+      const now=new Date().toISOString();
+      await env.DB!.batch([
+        env.DB!.prepare("DELETE FROM config_profiles WHERE subscription_id IN (SELECT id FROM subscriptions WHERE owner_ip_hash=?)").bind(ownerIpHash),
+        env.DB!.prepare("UPDATE subscriptions SET status='revoked',updated_at=? WHERE owner_ip_hash=? AND status!='revoked'").bind(now,ownerIpHash),
+        env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.delete_all_ip',NULL,?)").bind(crypto.randomUUID(),JSON.stringify({count:ids.length,owner_ip_hash_prefix:ownerIpHash.slice(0,12)}))
+      ]);
+    }
+    if(env.RATE_LIMIT) {
+      const window=Math.floor(Date.now()/(604800*1000));
+      await env.RATE_LIMIT.delete("rl:public-config-create:"+ip+":"+window);
+    }
+    return json({ok:true,deleted_count:ids.length,capacity_refreshed:true});
+  } catch { return json({ok:false,error:"DELETE_ALL_FAILED"},503); }
+}
+
 async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -390,6 +429,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return createSubscription(request, env);
   }
   if (path === "/api/v1/usage/report" && request.method === "POST") return ingestUsage(request, env);
+  if (path === "/api/v1/vip/validate" && request.method === "POST") return validateVip(request,env);
+  if (path === "/api/v1/vip/delete-all" && request.method === "POST") return deleteAllForIp(request,env);
   if (path === "/api/v1/configs/create" && request.method === "POST") {
     return createSubscription(request, env, true);
   }
