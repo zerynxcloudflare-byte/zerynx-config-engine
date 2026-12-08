@@ -47,6 +47,7 @@ jobs:
         run: node scripts/clear-obsolete-schedules.mjs
 
       - name: Apply D1 migrations
+        if: false
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
@@ -59,6 +60,7 @@ jobs:
         run: npx wrangler deploy --config wrangler.toml
 
       - name: Configure optional Worker secrets
+        if: false
         env:
           WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
           WORKER_USAGE_INGEST_TOKEN: ${{ secrets.WORKER_USAGE_INGEST_TOKEN }}
