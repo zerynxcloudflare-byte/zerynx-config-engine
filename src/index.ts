@@ -1,5 +1,3 @@
-import { handleVlessWebSocket } from "./vless";
-console.log("ZERYNX_CONFIG_ENGINE_MODULE_LOADED");
 
 interface Env {
   DB?: D1Database;
@@ -382,6 +380,7 @@ export default {
     console.log("ZERYNX_FETCH_START", request.method, url.pathname);
     if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
       try {
+        const { handleVlessWebSocket } = await import("./vless");
         return await handleVlessWebSocket(request, env);
       } catch (error) {
         console.error("ZERYNX_VLESS_HANDSHAKE_FAILURE", error instanceof Error ? error.stack : String(error));
