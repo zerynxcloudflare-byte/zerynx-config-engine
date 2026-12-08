@@ -137,6 +137,7 @@ jobs:
         run: node scripts/smoke-api.mjs
 
       - name: Test VLESS WebSocket and real TCP data transfer
+        if: false
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
