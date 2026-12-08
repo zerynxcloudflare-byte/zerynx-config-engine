@@ -399,15 +399,14 @@ async function deleteAllForIp(request: Request, env: Env): Promise<Response> {
   try {
     const rows=await env.DB!.prepare("SELECT id FROM subscriptions WHERE owner_ip_hash=? AND status!='revoked'").bind(ownerIpHash).all<{id:string}>();
     const ids=(rows.results||[]).map(x=>x.id);
-    if(ids.length) {
-      const now=new Date().toISOString();
-      await env.DB!.batch([
-        env.DB!.prepare("DELETE FROM config_profiles WHERE subscription_id IN (SELECT id FROM subscriptions WHERE owner_ip_hash=?)").bind(ownerIpHash),
-        env.DB!.prepare("UPDATE subscriptions SET status='revoked',updated_at=? WHERE owner_ip_hash=? AND status!='revoked'").bind(now,ownerIpHash),
-        env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=?").bind(ownerIpHash),
-        env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.delete_all_ip',NULL,?)").bind(crypto.randomUUID(),JSON.stringify({count:ids.length,owner_ip_hash_prefix:ownerIpHash.slice(0,12)}))
-      ]);
-    }
+    const now=new Date().toISOString();
+    const statements: D1PreparedStatement[]=[
+      env.DB!.prepare("DELETE FROM config_profiles WHERE subscription_id IN (SELECT id FROM subscriptions WHERE owner_ip_hash=?)").bind(ownerIpHash),
+      env.DB!.prepare("UPDATE subscriptions SET status='revoked',updated_at=? WHERE owner_ip_hash=? AND status!='revoked'").bind(now,ownerIpHash),
+      env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=?").bind(ownerIpHash)
+    ];
+    if(ids.length)statements.push(env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.delete_all_ip',NULL,?)").bind(crypto.randomUUID(),JSON.stringify({count:ids.length,owner_ip_hash_prefix:ownerIpHash.slice(0,12)})));
+    await env.DB!.batch(statements);
     if(env.RATE_LIMIT) {
       const window=Math.floor(Date.now()/(604800*1000));
       await env.RATE_LIMIT.delete("rl:public-config-create:"+ip+":"+window);
