@@ -52,6 +52,19 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
         run: npx wrangler d1 migrations apply DB --remote --config wrangler.toml
 
+      - name: Recreate frontend-compatible Worker script
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const url = 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID + '/workers/scripts/zerynx-vless-prod';
+          const response = await fetch(url, { method: 'DELETE', headers: { authorization: 'Bearer ' + process.env.CF_API_TOKEN } });
+          const body = await response.json().catch(() => ({}));
+          if (!response.ok && response.status !== 404) throw new Error('Could not reset frontend Worker: ' + JSON.stringify(body.errors || response.status));
+          console.log('Frontend Worker script reset; persistent D1 data is untouched.');
+          NODE
+
       - name: Deploy Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -79,11 +92,11 @@ jobs:
             return data.result;
           }
           const account = await api('/workers/subdomain');
-          const scriptPath = '/workers/scripts/zerynx-clean-probe-2026/subdomain';
+          const scriptPath = '/workers/scripts/zerynx-vless-prod/subdomain';
           let script = await api(scriptPath);
           if (!script.enabled) script = await api(scriptPath, 'POST', { enabled: true, previews_enabled: false });
           if (!script.enabled) throw new Error('Production Worker workers.dev route is disabled');
-          const workerBase = 'https://zerynx-clean-probe-2026.' + account.subdomain + '.workers.dev';
+          const workerBase = 'https://zerynx-vless-prod.' + account.subdomain + '.workers.dev';
           appendFileSync(process.env.GITHUB_ENV, 'WORKER_BASE_URL=' + workerBase + '\n');
           console.log(JSON.stringify({ account_subdomain: account.subdomain, script_workers_dev_enabled: script.enabled, worker_base: workerBase }));
           NODE
