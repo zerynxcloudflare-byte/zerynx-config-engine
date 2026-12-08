@@ -108,7 +108,7 @@ jobs:
           import assert from 'node:assert/strict';
           const base = process.env.WORKER_BASE_URL;
           const request = async (url) => {
-            const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+            const response = await fetch(url, { headers: { "x-zerynx-debug": "1" }, signal: AbortSignal.timeout(10000) });
             return { response, body: await response.text() };
           };
           const root = await request(base);
@@ -164,7 +164,7 @@ jobs:
           node --input-type=module <<'NODE' || true
           const base = process.env.WORKER_BASE_URL;
           for (const path of ['/', '/api/v1/health', '/api/v1/capacity']) {
-            const response = await fetch(base + path, { signal: AbortSignal.timeout(8000) });
+            const response = await fetch(base + path, { headers: { "x-zerynx-debug": "1" }, signal: AbortSignal.timeout(8000) });
             const body = await response.text();
             console.log('Diagnostic response:', JSON.stringify({
               path,
