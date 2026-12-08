@@ -59,6 +59,7 @@ try {
       created = JSON.parse(responseText);
       if (response.ok || response.status < 500) break;
       lastResponse = "HTTP " + response.status + " " + responseText.slice(0, 220);
+      created = undefined;
     } catch {
       lastResponse = "HTTP " + response.status + " " + (response.headers.get("content-type") || "") + " " + responseText.slice(0, 220);
     }
