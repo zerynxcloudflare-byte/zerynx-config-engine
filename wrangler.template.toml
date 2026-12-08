@@ -1,5 +1,5 @@
 name = "zerynx-vless-prod"
-main = "src/index.ts"
+main = "src/minimal-probe.ts"
 compatibility_date = "2026-12-08"
 workers_dev = true
 minify = true
