@@ -89,6 +89,14 @@ jobs:
           console.log(JSON.stringify({ account_subdomain: account.subdomain, script_workers_dev_enabled: script.enabled, worker_base: workerBase }));
           NODE
 
+      - name: Validate isolated Cloudflare workers.dev runtime
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+        run: |
+          npx wrangler deploy --config wrangler.probe.toml
+          PROBE_URL="https://zerynx-clean-probe-2026.$(node -e "const u=new URL(process.env.WORKER_BASE_URL); console.log(u.hostname.split('.').slice(1).join('.'))")"
+          node --input-type=module -e 'const r=await fetch(process.env.PROBE_URL || process.argv[1]); const t=await r.text(); if(r.status!==200 || !t.includes("workers.dev")) throw new Error("Isolated Worker probe failed: "+r.status+" "+t.slice(0,160)); console.log("Isolated Worker runtime passed.")' "$PROBE_URL"
       - name: Configure optional Worker secrets
         env:
           WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
