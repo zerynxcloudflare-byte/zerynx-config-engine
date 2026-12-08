@@ -59,6 +59,20 @@ jobs:
         run: npx wrangler deploy --config wrangler.toml
 
 
+      - name: Configure optional Worker secrets
+        env:
+          WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
+          WORKER_USAGE_INGEST_TOKEN: ${{ secrets.WORKER_USAGE_INGEST_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+        run: |
+          if [ -n "$WORKER_ADMIN_API_TOKEN" ]; then
+            printf '%s' "$WORKER_ADMIN_API_TOKEN" | npx wrangler secret put ADMIN_API_TOKEN --config wrangler.toml
+          fi
+          if [ -n "$WORKER_USAGE_INGEST_TOKEN" ]; then
+            printf '%s' "$WORKER_USAGE_INGEST_TOKEN" | npx wrangler secret put USAGE_INGEST_TOKEN --config wrangler.toml
+          fi
+
       - name: Smoke test deployed Worker API
         env:
           WORKER_BASE_URL: https://zerynx-vless-prod.pite-harry.workers.dev
@@ -87,6 +101,14 @@ jobs:
           ]);
           console.log('Worker root, health, D1 and capacity smoke tests passed.');
           NODE
+
+      - name: Test public subscription creation and subscription link
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
+          WORKER_BASE_URL: https://zerynx-vless-prod.pite-harry.workers.dev
+        run: node scripts/smoke-api.mjs
 
       - name: VLESS TCP end-to-end smoke test
         env:
@@ -125,20 +147,6 @@ jobs:
           sleep 5
           kill "$TAIL_PID" 2>/dev/null || true
           cat worker-tail.log || true
-
-      - name: Configure optional Worker secrets
-        env:
-          WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
-          WORKER_USAGE_INGEST_TOKEN: ${{ secrets.WORKER_USAGE_INGEST_TOKEN }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-        run: |
-          if [ -n "$WORKER_ADMIN_API_TOKEN" ]; then
-            printf '%s' "$WORKER_ADMIN_API_TOKEN" | npx wrangler secret put ADMIN_API_TOKEN --config wrangler.toml
-          fi
-          if [ -n "$WORKER_USAGE_INGEST_TOKEN" ]; then
-            printf '%s' "$WORKER_USAGE_INGEST_TOKEN" | npx wrangler secret put USAGE_INGEST_TOKEN --config wrangler.toml
-          fi
 
       - name: Deployment summary
         if: always()
