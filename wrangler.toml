@@ -1,0 +1,17 @@
+name = "zerynx-config-engine"
+main = "src/index.ts"
+compatibility_date = "2026-12-08"
+workers_dev = true
+
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "zerynx-config-engine"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[vars]
+APP_ENV = "production"
+ALLOWED_ORIGINS = "https://zerynxit.github.io"
