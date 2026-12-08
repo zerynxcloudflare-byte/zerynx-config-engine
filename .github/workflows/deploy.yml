@@ -58,6 +58,36 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
         run: npx wrangler deploy --config wrangler.toml
 
+      - name: Verify and enable the production workers.dev route
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          const accountId = process.env.CF_ACCOUNT_ID;
+          const token = process.env.CF_API_TOKEN;
+          const base = 'https://api.cloudflare.com/client/v4/accounts/' + accountId;
+          async function api(path, method = 'GET', body) {
+            const response = await fetch(base + path, {
+              method,
+              headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+              ...(body ? { body: JSON.stringify(body) } : {})
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error('Cloudflare route API failed: ' + JSON.stringify(data.errors || response.status));
+            return data.result;
+          }
+          const account = await api('/workers/subdomain');
+          const scriptPath = '/workers/scripts/zerynx-vless-prod/subdomain';
+          let script = await api(scriptPath);
+          if (!script.enabled) script = await api(scriptPath, 'POST', { enabled: true, previews_enabled: false });
+          if (!script.enabled) throw new Error('Production Worker workers.dev route is disabled');
+          const workerBase = 'https://zerynx-vless-prod.' + account.subdomain + '.workers.dev';
+          appendFileSync(process.env.GITHUB_ENV, 'WORKER_BASE_URL=' + workerBase + '\n');
+          console.log(JSON.stringify({ account_subdomain: account.subdomain, script_workers_dev_enabled: script.enabled, worker_base: workerBase }));
+          NODE
+
       - name: Configure optional Worker secrets
         env:
           WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
