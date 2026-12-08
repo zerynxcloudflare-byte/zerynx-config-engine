@@ -386,6 +386,7 @@ export default {
       headers.set("referrer-policy", "no-referrer");
       headers.set("x-frame-options", "DENY");
       headers.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+      if (response.webSocket) return new Response(null, { status: 101, webSocket: response.webSocket, headers });
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     } catch (error) {
       const incident = crypto.randomUUID();
