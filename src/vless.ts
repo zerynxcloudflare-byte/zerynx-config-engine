@@ -14,7 +14,12 @@ export async function handleVlessWebSocket(request:Request,env:VlessEnv):Promise
  const shutdown=async(code=1000,reason="closed"):Promise<void>=>{if(closed)return;closed=true;try{await upstream?.close();}catch{}try{if(server.readyState===WebSocket.OPEN||server.readyState===WebSocket.CONNECTING||server.readyState===WebSocket.CLOSING)server.close(code,reason.slice(0,100));}catch{}};
  const flushUsage=(force=false):Promise<void>=>{
   const run=async():Promise<void>=>{if(!usage||closed)return;const up=uploaded-committedUpload;const down=downloaded-committedDownload;if(up+down<=0||(!force&&up+down<262144))return;
-   try{await env.DB!.prepare("INSERT OR IGNORE INTO usage_events (id, subscription_id, upload_bytes, download_bytes, source_event_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(),usage.subscriptionId,up,down,crypto.randomUUID(),new Date().toISOString()).run();
+   try{
+    const occurredAt=new Date().toISOString();
+    await env.DB!.batch([
+     env.DB!.prepare("INSERT INTO usage_events (id, subscription_id, upload_bytes, download_bytes, source_event_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(),usage.subscriptionId,up,down,crypto.randomUUID(),occurredAt),
+     env.DB!.prepare("UPDATE subscriptions SET used_bytes = MIN(COALESCE(quota_bytes, 9223372036854775807), used_bytes + ?), last_usage_at = ?, updated_at = ? WHERE id = ?").bind(up+down,occurredAt,occurredAt,usage.subscriptionId)
+    ]);
     committedUpload+=up;committedDownload+=down;
     const latest=await env.DB!.prepare("SELECT status, expires_at, quota_bytes, used_bytes FROM subscriptions WHERE id = ? LIMIT 1").bind(usage.subscriptionId).first<Record<string,unknown>>();
     if(!latest||latest.status!=="active"||Date.parse(String(latest.expires_at))<=Date.now()||(latest.quota_bytes!==null&&Number(latest.used_bytes)>=Number(latest.quota_bytes)))await shutdown(4003,"subscription limit reached");
