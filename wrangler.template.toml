@@ -16,9 +16,4 @@ MAX_REQUEST_BODY_BYTES = "16384"
 RADAR_MAX_NODES = "40"
 RADAR_TIMEOUT_MS = "3000"
 
-[[d1_databases]]
-binding = "DB"
-database_name = "zerynx-config-engine"
-database_id = "__D1_DATABASE_ID__"
-migrations_dir = "migrations"
 
