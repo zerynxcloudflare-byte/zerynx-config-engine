@@ -57,11 +57,10 @@ try {
     [randomUUID(), id, uuidHash]
   );
 
-  const host = "tcpbin.com";
-  const hostBytes = Buffer.from(host, "utf8");
+  const hostBytes = Buffer.from([45, 79, 112, 203]);
   const uuidBytes = Buffer.from(clientUuid.replaceAll("-", ""), "hex");
   const requestPayload = Buffer.from("ZERYNX-RAW-TCP-SMOKE-7D4A9C:" + "x".repeat(256 * 1024) + "\n", "utf8");
-  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 2, hostBytes.length, ...hostBytes]);
+  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 1, ...hostBytes]);
   const frame = Buffer.concat([vlessHeader, requestPayload]);
   const routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect");
   assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade");
