@@ -8,7 +8,7 @@ const workerBase = process.env.WORKER_BASE_URL;
 if (!accountId || !apiToken || !workerBase) throw new Error("Missing Cloudflare smoke-test environment");
 
 const wrangler = await readFile("wrangler.toml", "utf8");
-const databaseId = wrangler.match(/database_id\\s*=\\s*"([^"]+)"/)?.[1];
+const databaseId = wrangler.match(/database_id\s*=\s*"([^"]+)"/)?.[1];
 if (!databaseId || databaseId.startsWith("REPLACE_")) throw new Error("D1 database ID not found in generated wrangler.toml");
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -60,15 +60,15 @@ try {
   const hostBytes = Buffer.from([45, 79, 112, 203]);
   const uuidBytes = Buffer.from(clientUuid.replaceAll("-", ""), "hex");
   const prefix = "ZERYNX-RAW-TCP-SMOKE-7D4A9C:";
-  const line = Buffer.from(prefix + "x".repeat(4096 - Buffer.byteLength(prefix) - 1) + "\\n", "utf8");
+  const line = Buffer.from(prefix + "x".repeat(4096 - Buffer.byteLength(prefix) - 1) + "\n", "utf8");
   const chunks = Array.from({ length: 64 }, () => line);
   const requestPayload = Buffer.concat(chunks);
   const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 1, ...hostBytes]);
   const frame = Buffer.concat([vlessHeader, chunks[0]]);
 
-  const routeProbe = await fetch(workerBase.replace(/\\/+$/, "") + "/api/v1/connect");
+  const routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect");
   assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade");
-  const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\\/+$/, "") + "/api/v1/connect";
+  const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect";
 
   let startedAt = 0;
   const response = await new Promise((resolve, reject) => {
