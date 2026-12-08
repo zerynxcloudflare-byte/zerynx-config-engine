@@ -118,6 +118,15 @@ try {
 
   const publicPlan = capacity.plans.find((plan) => plan.country_code === "GB");
   if (!publicPlan || publicPlan.availability !== "available") throw new Error("50GB public Config Center plan is not available for smoke test");
+  const invalidVipResponse = await fetch(base + "/api/v1/configs/create", {
+    method: "POST",
+    headers: { "content-type": "application/json", Origin: "https://zerynxit.github.io" },
+    body: JSON.stringify({ server_code: "GB", vip_code: "invalid-test-code" })
+  });
+  const invalidVip = await invalidVipResponse.json();
+  assert.equal(invalidVipResponse.status, 400);
+  assert.equal(invalidVip.error, "INVALID_VIP_CODE");
+
   const publicResponse = await fetch(base + "/api/v1/configs/create", {
     method: "POST",
     headers: {
