@@ -210,15 +210,19 @@ async function upsertNode(request: Request, env: Env): Promise<Response> {
 }
 
 
-async function createSubscription(request: Request, env: Env): Promise<Response> {
+async function createSubscription(request: Request, env: Env, publicRequest = false): Promise<Response> {
   const db=dbUnavailable(env);if(db)return db;
   const body=await readJson(request,env);if(!body)return json({ok:false,error:"INVALID_JSON_OR_BODY_TOO_LARGE"},400);
   const serverCode=["DE","GB","US","TR"].includes(String(body.server_code))?String(body.server_code):body.plan_code==="100GB"?"DE":body.plan_code==="50GB"?"GB":"";
   if(!serverCode)return json({ok:false,error:"INVALID_SERVER",allowed:["DE","GB","US","TR"]},400);
   const plan=({DE:{name:"Germany",quota:500*1024**3,quotaGb:500},GB:{name:"United Kingdom",quota:50*1024**3,quotaGb:50},US:{name:"United States",quota:30*1024**3,quotaGb:30},TR:{name:"Türkiye",quota:15*1024**3,quotaGb:15}} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
-  const vipDigest=await sha256(typeof body.vip_code==="string"?body.vip_code.trim():"");
+  const vipCode=typeof body.vip_code==="string"?body.vip_code.trim():"";
+  if(vipCode.length>128)return json({ok:false,error:"INVALID_VIP_CODE"},400);
+  const vipDigest=await sha256(vipCode);
   const vipUnlimited=vipDigest==="a1a90343c964f4c58555d5ea78cf5e863d27e989646af0ce5b797904a2c2e8f9";
   const vipNoExpiry=vipUnlimited||vipDigest==="1f6a138f8629fe94feff829a4f3037c850b0260b2dbc13262816bf37926caf9";
+  if(vipCode&&!vipNoExpiry)return json({ok:false,error:"INVALID_VIP_CODE"},400);
+  if(publicRequest){const limited=await enforceRateLimit(request,env,"public-config-create",1,604800);if(limited)return limited;}
   const quotaBytes=vipUnlimited?null:plan.quota,unlimitedExpiry=vipNoExpiry;
   const createdAt=new Date().toISOString();
   const expiresAt=unlimitedExpiry?"9999-12-31T23:59:59.000Z":new Date(Date.now()+7*86400000).toISOString();
@@ -385,9 +389,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
   if (path === "/api/v1/usage/report" && request.method === "POST") return ingestUsage(request, env);
   if (path === "/api/v1/configs/create" && request.method === "POST") {
-    const limited = await enforceRateLimit(request, env, "public-config-create", 1, 604800);
-    if (limited) return limited;
-    return createSubscription(request, env);
+    return createSubscription(request, env, true);
   }
   const feedMatch = path.match(/^\/api\/v1\/subscriptions\/([A-Za-z0-9_-]+)\/feed$/);
   if (feedMatch && request.method === "GET") return subscriptionFeed(request, env, feedMatch[1]);
