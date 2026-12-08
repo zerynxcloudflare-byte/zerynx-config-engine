@@ -210,10 +210,24 @@ async function subscription(request: Request, env: Env, token: string): Promise<
     }
     const used = Number(row.used_bytes || 0);
     const quota = row.quota_bytes === null ? null : Number(row.quota_bytes);
+    const quotaExhausted = quota !== null && used >= quota;
+    const accessEnabled = status === "active" && !quotaExhausted;
+    const profileResult = accessEnabled
+      ? await env.DB!.prepare(
+          "SELECT id, protocol, display_name, config_uri FROM config_profiles WHERE subscription_id = ? AND enabled = 1 ORDER BY created_at, id LIMIT 8"
+        ).bind(row.id).all<Record<string, unknown>>()
+      : { results: [] as Record<string, unknown>[] };
+    const profiles = (profileResult.results || []).map((profile) => ({
+      id: String(profile.id),
+      protocol: String(profile.protocol),
+      name: String(profile.display_name),
+      uri: String(profile.config_uri)
+    }));
     return json({
       ok: true,
       subscription: {
-        status,
+        status: quotaExhausted && status === "active" ? "quota_exhausted" : status,
+        access_enabled: accessEnabled,
         expires_at: row.expires_at,
         seconds_remaining: Math.max(0, Math.floor((Date.parse(String(row.expires_at)) - Date.now()) / 1000)),
         usage_bytes: used,
@@ -221,7 +235,8 @@ async function subscription(request: Request, env: Env, token: string): Promise<
         remaining_bytes: quota === null ? null : Math.max(0, quota - used),
         usage_percent: quota && quota > 0 ? Math.min(100, Math.round((used / quota) * 10000) / 100) : null,
         last_usage_at: row.last_usage_at,
-        node: row.node_name
+        node: row.node_name,
+        configs: profiles
       }
     });
   } catch {
