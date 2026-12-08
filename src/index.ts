@@ -1,3 +1,4 @@
+import { handleVlessWebSocket } from "./vless";
 interface Env {
   DB?: D1Database;
   APP_ENV?: string;
@@ -379,8 +380,12 @@ export default {
     try {
       const url = new URL(request.url);
       if (request.headers.get("x-zerynx-debug") === "1") console.log("ZERYNX_DEBUG_REQUEST", request.method, url.pathname);
-      if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
-        return new Response("VLESS data plane isolated for control-plane verification", { status: 503 });
+      if ((url.pathname.replace(/\/+$/, "") || "/") === "/api/v1/connect") {
+        const origin = request.headers.get("Origin") || "";
+        if (origin && !getAllowedOrigins(env).includes(origin)) {
+          return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
+        }
+        return await handleVlessWebSocket(request, env);
       }
       return await handle(request, env);
     } catch (error) {
