@@ -77,10 +77,17 @@ jobs:
           assert.equal(health.ok, true, 'health endpoint must report ok');
           assert.equal(health.control_plane, 'operational', 'control plane must be operational');
           assert.equal(health.database, 'connected', 'D1 must be connected');
-          const capacityResponse = await fetch(`${base}/api/v1/capacity`);
-          const capacityText = await capacityResponse.text();
-          console.log('Capacity endpoint:', capacityResponse.status, capacityText.slice(0, 1000));
-          assert.equal(capacityResponse.status, 200, 'capacity endpoint must return HTTP 200');
+          let capacityResponse;
+          let capacityText = '';
+          for (let attempt = 1; attempt <= 8; attempt++) {
+            capacityResponse = await fetch(base + '/api/v1/capacity');
+            capacityText = await capacityResponse.text();
+            console.log('Capacity readiness attempt ' + attempt + ': ' + capacityResponse.status);
+            if (capacityResponse.status === 200) break;
+            console.log('Capacity response:', capacityText.slice(0, 500));
+            await new Promise(resolve => setTimeout(resolve, 2000));
+          }
+          assert.equal(capacityResponse.status, 200, 'capacity endpoint must return HTTP 200; last body: ' + capacityText.slice(0, 500));
           const capacity = JSON.parse(capacityText);
           assert.equal(capacity.ok, true, 'capacity endpoint must report ok');
           assert.deepEqual(capacity.plans.map(p => [p.country_code, p.quota_gb, p.validity_days, p.capacity]), [
