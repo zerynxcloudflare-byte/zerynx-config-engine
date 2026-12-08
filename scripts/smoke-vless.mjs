@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+
+const accountId = process.env.CF_ACCOUNT_ID;
+const apiToken = process.env.CF_API_TOKEN;
+const workerBase = process.env.WORKER_BASE_URL;
+if (!accountId || !apiToken || !workerBase) throw new Error("Missing Cloudflare smoke-test environment");
+
+const wrangler = await readFile("wrangler.toml", "utf8");
+const databaseId = wrangler.match(/database_id\s*=\s*"([^"]+)"/)?.[1];
+if (!databaseId || databaseId.startsWith("REPLACE_")) throw new Error("D1 database ID not found in generated wrangler.toml");
+
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+async function d1(sql, params = []) {
+  const response = await fetch(
+    "https://api.cloudflare.com/client/v4/accounts/" + accountId + "/d1/database/" + databaseId + "/query",
+    {
+      method: "POST",
+      headers: { authorization: "Bearer " + apiToken, "content-type": "application/json" },
+      body: JSON.stringify({ sql, params: params.map(String) })
+    }
+  );
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.success || payload.result?.[0]?.success === false) {
+    throw new Error("D1 smoke query failed: " + JSON.stringify(payload.errors || payload.result?.[0]?.error || response.status));
+  }
+  return payload.result?.[0]?.results || [];
+}
+
+const id = randomUUID();
+const userId = randomUUID();
+const tokenHash = hash(randomUUID() + randomUUID());
+const clientUuid = randomUUID();
+const uuidHash = hash(clientUuid.toLowerCase());
+const now = new Date();
+const expiresAt = new Date(now.getTime() + 7 * 86400000).toISOString();
+let seeded = false;
+
+try {
+  const capacityRows = await d1(
+    "SELECT country_code, COUNT(*) AS active_count FROM subscriptions WHERE status='active' AND expires_at>? GROUP BY country_code",
+    [now.toISOString()]
+  );
+  const counts = Object.fromEntries(capacityRows.map((row) => [row.country_code, Number(row.active_count)]));
+  const bucket = ["DE", "GB"].find((code) => (counts[code] || 0) < 25);
+  if (!bucket) throw new Error("No free subscription slot is available for the isolated TCP smoke test");
+  const quota = bucket === "DE" ? 107374182400 : 53687091200;
+
+  await d1(
+    "INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,0,?)",
+    [id, userId, tokenHash, expiresAt, quota, bucket]
+  );
+  seeded = true;
+  await d1(
+    "INSERT INTO client_credentials (id,subscription_id,uuid_hash) VALUES (?,?,?)",
+    [randomUUID(), id, uuidHash]
+  );
+
+  const host = "example.com";
+  const hostBytes = Buffer.from(host, "utf8");
+  const uuidBytes = Buffer.from(clientUuid.replaceAll("-", ""), "hex");
+  const requestPayload = Buffer.from(
+    "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\nUser-Agent: ZERYNX-TCP-Smoke\r\n\r\n",
+    "utf8"
+  );
+  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 0, 80, 2, hostBytes.length, ...hostBytes]);
+  const frame = Buffer.concat([vlessHeader, requestPayload]);
+  const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect";
+
+  const responseText = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(socketUrl);
+    ws.binaryType = "arraybuffer";
+    let receivedProtocolHeader = false;
+    let response = Buffer.alloc(0);
+    const timer = setTimeout(() => {
+      try { ws.close(); } catch {}
+      reject(new Error("VLESS TCP tunnel timed out"));
+    }, 15000);
+
+    ws.addEventListener("open", () => ws.send(frame));
+    ws.addEventListener("message", async (event) => {
+      try {
+        const chunk = event.data instanceof ArrayBuffer
+          ? Buffer.from(event.data)
+          : Buffer.from(await event.data.arrayBuffer());
+        if (!receivedProtocolHeader) {
+          assert.equal(chunk[0], 0, "VLESS response version must be zero");
+          assert.equal(chunk[1], 0, "VLESS response addon length must be zero");
+          receivedProtocolHeader = true;
+          return;
+        }
+        response = Buffer.concat([response, chunk]);
+        const text = response.toString("utf8");
+        if (text.includes("\r\n\r\n")) {
+          clearTimeout(timer);
+          try { ws.close(); } catch {}
+          resolve(text);
+        }
+      } catch (error) {
+        clearTimeout(timer);
+        try { ws.close(); } catch {}
+        reject(error);
+      }
+    });
+    ws.addEventListener("error", () => {
+      clearTimeout(timer);
+      reject(new Error("WebSocket transport failed"));
+    });
+    ws.addEventListener("close", () => {
+      if (!receivedProtocolHeader || response.length === 0) {
+        clearTimeout(timer);
+        reject(new Error("VLESS tunnel closed before receiving TCP response"));
+      }
+    });
+  });
+
+  assert.match(responseText, /^HTTP\/1\.[01] \d{3}/, "TCP tunnel must return an HTTP response");
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  const usageRows = await d1("SELECT used_bytes FROM subscriptions WHERE id=? LIMIT 1", [id]);
+  assert.ok(Number(usageRows[0]?.used_bytes || 0) > 0, "real tunnel bytes must be metered into D1");
+  console.log("VLESS WebSocket/TCP end-to-end smoke passed; upstream HTTP response and D1 usage metering verified.");
+} finally {
+  if (seeded) {
+    await d1("DELETE FROM usage_events WHERE subscription_id=?", [id]).catch(() => []);
+    await d1("DELETE FROM audit_events WHERE subject_id=?", [id]).catch(() => []);
+    await d1("DELETE FROM subscriptions WHERE id=?", [id]).catch(() => []);
+  }
+}
