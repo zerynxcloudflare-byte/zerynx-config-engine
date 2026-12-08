@@ -115,4 +115,4 @@ The current repository is a hardened control-plane foundation. It is not yet a p
 
 ## Runtime verification
 
-Production deployment is gated by independent Worker startup, D1 binding, subscription lifecycle, and VLESS WebSocket/TCP echo checks. A configuration is considered usable only after the deployed Worker completes the end-to-end tunnel test and confirms byte accounting. A dependency-free deployment probe verifies Worker startup independently of bindings.
+Production deployment is gated by independent Worker startup, D1 binding, subscription lifecycle, and VLESS WebSocket/TCP echo checks. A configuration is considered usable only after the deployed Worker completes the end-to-end tunnel test and confirms byte accounting. Production checks validate the actual API and D1 health before any tunnel is considered ready.
