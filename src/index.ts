@@ -376,6 +376,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    console.log("ZERYNX_FETCH_START", request.method, request.url, Boolean(env));
     try {
       const url = new URL(request.url);
       if (request.headers.get("x-zerynx-debug") === "1") console.log("ZERYNX_DEBUG_REQUEST", request.method, url.pathname);
