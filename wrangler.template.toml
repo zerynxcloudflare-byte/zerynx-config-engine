@@ -1,4 +1,4 @@
-name = "zerynx-config-binding-probe"
+name = "zerynx-minimal-probe-bound"
 main = "src/minimal-probe.ts"
 compatibility_date = "2026-12-08"
 workers_dev = true
