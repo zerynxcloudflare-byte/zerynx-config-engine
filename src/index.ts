@@ -375,32 +375,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-    console.log("ZERYNX_FETCH_START", request.method, url.pathname);
-    if (url.pathname === "/__boot") return new Response("boot-ok", { status: 200 });
-    if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
-      try {
-        return new Response("VLESS data plane module is isolated for startup diagnostics", { status: 503 });
-      } catch (error) {
-        console.error("ZERYNX_VLESS_HANDSHAKE_FAILURE", error instanceof Error ? error.stack : String(error));
-        return new Response("VLESS handshake failed", { status: 500 });
-      }
-    }
-    try {
-      const response = await handle(request, env);
-      console.log("ZERYNX_FETCH_HANDLED", response.status, url.pathname);
-      const headers = new Headers(response.headers);
-      for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
-      headers.set("x-content-type-options", "nosniff");
-      headers.set("referrer-policy", "no-referrer");
-      headers.set("x-frame-options", "DENY");
-      headers.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
-      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
-    } catch (error) {
-      const incident = crypto.randomUUID();
-      console.error("ZERYNX_REQUEST_FAILURE", { incident, message: error instanceof Error ? error.stack : String(error) });
-      return json({ ok: false, error: "INTERNAL_ERROR", incident }, 500, corsHeaders(request, env));
-    }
+  async fetch(): Promise<Response> {
+    return new Response("boot-ok", { status: 200 });
   }
 };
