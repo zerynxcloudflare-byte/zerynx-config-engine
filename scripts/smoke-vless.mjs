@@ -29,13 +29,18 @@ async function d1(sql, params = []) {
 }
 
 const id = randomUUID();
+const quotaTestId = randomUUID();
 const userId = randomUUID();
+const quotaTestUserId = randomUUID();
 const tokenHash = hash(randomUUID() + randomUUID());
 const clientUuid = randomUUID();
+const quotaTestUuid = randomUUID();
 const uuidHash = hash(clientUuid.toLowerCase());
+const quotaTestUuidHash = hash(quotaTestUuid.toLowerCase());
 const now = new Date();
 const expiresAt = new Date(now.getTime() + 7 * 86400000).toISOString();
 let seeded = false;
+let quotaTestSeeded = false;
 
 try {
   const capacityRows = await d1(
@@ -147,10 +152,76 @@ try {
     measured_transfer_mbps: Number(effectiveMbps.toFixed(3)),
     d1_metered_bytes: meteredBytes
   }));
+
+  const quotaBytes = 1024 * 1024;
+  const remainingBytes = 768;
+  await d1(
+    "INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,?,?)",
+    [quotaTestId, quotaTestUserId, hash(randomUUID()), expiresAt, quotaBytes, quotaBytes - remainingBytes, bucket]
+  );
+  quotaTestSeeded = true;
+  await d1(
+    "INSERT INTO client_credentials (id,subscription_id,uuid_hash) VALUES (?,?,?)",
+    [randomUUID(), quotaTestId, quotaTestUuidHash]
+  );
+  const quotaUuidBytes = Buffer.from(quotaTestUuid.replaceAll("-", ""), "hex");
+  const quotaHeader = Buffer.from([0, ...quotaUuidBytes, 0, 1, 16, 146, 2, hostBytes.length, ...hostBytes]);
+  const quotaPayload = Buffer.from("Q".repeat(512), "utf8");
+  const quotaFrame = Buffer.concat([quotaHeader, quotaPayload]);
+  const quotaEcho = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(socketUrl);
+    ws.binaryType = "arraybuffer";
+    let receivedProtocolHeader = false;
+    let received = Buffer.alloc(0);
+    const timer = setTimeout(() => {
+      try { ws.close(); } catch {}
+      reject(new Error("VLESS quota-boundary tunnel timed out"));
+    }, 20000);
+    ws.addEventListener("open", () => ws.send(quotaFrame));
+    ws.addEventListener("message", async (event) => {
+      try {
+        const chunk = event.data instanceof ArrayBuffer
+          ? Buffer.from(event.data)
+          : Buffer.from(await event.data.arrayBuffer());
+        let payload = chunk;
+        if (!receivedProtocolHeader) {
+          assert.ok(chunk.length >= 2, "Quota test VLESS response header must contain two bytes");
+          assert.equal(chunk[0], 0);
+          assert.equal(chunk[1], 0);
+          receivedProtocolHeader = true;
+          payload = chunk.subarray(2);
+        }
+        if (payload.length) received = Buffer.concat([received, payload]);
+      } catch (error) {
+        clearTimeout(timer);
+        try { ws.close(); } catch {}
+        reject(error);
+      }
+    });
+    ws.addEventListener("error", () => {
+      clearTimeout(timer);
+      reject(new Error("VLESS quota-boundary WebSocket transport failed"));
+    });
+    ws.addEventListener("close", () => {
+      clearTimeout(timer);
+      if (!receivedProtocolHeader) reject(new Error("Quota-boundary tunnel closed before VLESS response header"));
+      else resolve(received);
+    });
+  });
+  assert.deepEqual(quotaEcho, quotaPayload.subarray(0, 256), "VLESS must stop forwarding exactly when the remaining aggregate quota is consumed");
+  const quotaUsageRows = await d1("SELECT used_bytes FROM subscriptions WHERE id=? LIMIT 1", [quotaTestId]);
+  assert.equal(Number(quotaUsageRows[0]?.used_bytes || 0), quotaBytes, "D1 usage must stop exactly at the subscription quota");
+  console.log("VLESS aggregate quota boundary test passed: 512 upload bytes + 256 download bytes = 768 remaining bytes.");
 } finally {
   if (seeded) {
     await d1("DELETE FROM usage_events WHERE subscription_id=?", [id]).catch(() => []);
     await d1("DELETE FROM audit_events WHERE subject_id=?", [id]).catch(() => []);
     await d1("DELETE FROM subscriptions WHERE id=?", [id]).catch(() => []);
+  }
+  if (quotaTestSeeded) {
+    await d1("DELETE FROM usage_events WHERE subscription_id=?", [quotaTestId]).catch(() => []);
+    await d1("DELETE FROM client_credentials WHERE subscription_id=?", [quotaTestId]).catch(() => []);
+    await d1("DELETE FROM audit_events WHERE subject_id=?", [quotaTestId]).catch(() => []);
+    await d1("DELETE FROM subscriptions WHERE id=?", [quotaTestId]).catch(() => []);
   }
 }
