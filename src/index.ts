@@ -219,7 +219,6 @@ async function upsertNode(request: Request, env: Env): Promise<Response> {
 
 
 async function createSubscription(request: Request, env: Env): Promise<Response> {
- if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok:false,error:"UNAUTHORIZED" },401);
  const db=dbUnavailable(env);if(db)return db;
  const body=await readJson(request,env);if(!body)return json({ok:false,error:"INVALID_JSON_OR_BODY_TOO_LARGE"},400);
  const planCode=body.plan_code==="50GB"?"50GB":body.plan_code==="100GB"?"100GB":"";
@@ -345,22 +344,6 @@ async function enforceRateLimit(request: Request, env: Env, bucket: string, limi
   return null;
 }
 
-async function createPublicSubscription(request: Request, env: Env): Promise<Response> {
-  const body = await readJson(request, env);
-  if (!body) return json({ ok: false, error: "INVALID_JSON_OR_BODY_TOO_LARGE" }, 400);
-  const planCode = body.plan_code === "50GB" ? "50GB" : body.plan_code === "100GB" ? "100GB" : "";
-  if (!planCode) return json({ ok: false, error: "INVALID_PLAN", allowed: ["100GB", "50GB"] }, 400);
-  const limited = await enforceRateLimit(request, env, "public-config-create", 1, 604800);
-  if (limited) return limited;
-  if (!env.ADMIN_API_TOKEN) return json({ ok: false, error: "ISSUANCE_NOT_CONFIGURED" }, 503);
-  const internalRequest = new Request(request.url, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer " + env.ADMIN_API_TOKEN },
-    body: JSON.stringify({ plan_code: planCode })
-  });
-  return createSubscription(internalRequest, env);
-}
-
 async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -376,10 +359,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (path === "/api/v1/radar" && request.method === "GET") return radar(env);
   if (path === "/api/v1/capacity" && request.method === "GET") return capacity(env);
   if (path === "/api/v1/admin/nodes" && request.method === "POST") return upsertNode(request, env);
-  if (path === "/api/v1/admin/subscriptions" && request.method === "POST") return createSubscription(request, env);
+  if (path === "/api/v1/admin/subscriptions" && request.method === "POST") {
+    if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+    return createSubscription(request, env);
+  }
   if (path === "/api/v1/connect" && request.method === "GET") return handleVlessWebSocket(request, env);
   if (path === "/api/v1/usage/report" && request.method === "POST") return ingestUsage(request, env);
-  if (path === "/api/v1/configs/create" && request.method === "POST") return createPublicSubscription(request, env);
+  if (path === "/api/v1/configs/create" && request.method === "POST") {
+    const limited = await enforceRateLimit(request, env, "public-config-create", 1, 604800);
+    if (limited) return limited;
+    return createSubscription(request, env);
+  }
   const match = path.match(/^\/api\/v1\/subscriptions\/([A-Za-z0-9_-]+)$/);
   if (match && request.method === "GET") return subscription(request, env, match[1]);
   return json({ ok: false, error: "NOT_FOUND" }, 404);
