@@ -57,14 +57,14 @@ try {
     [randomUUID(), id, uuidHash]
   );
 
-  const host = "example.com";
+  const host = "tcpbin.com";
   const hostBytes = Buffer.from(host, "utf8");
   const uuidBytes = Buffer.from(clientUuid.replaceAll("-", ""), "hex");
   const requestPayload = Buffer.from(
     "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\nUser-Agent: ZERYNX-TCP-Smoke\r\n\r\n",
     "utf8"
   );
-  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 0, 80, 2, hostBytes.length, ...hostBytes]);
+  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 2, hostBytes.length, ...hostBytes]);
   const frame = Buffer.concat([vlessHeader, requestPayload]);
   const routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect");
   assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade");
@@ -94,7 +94,7 @@ try {
         }
         response = Buffer.concat([response, chunk]);
         const text = response.toString("utf8");
-        if (text.includes("\r\n\r\n")) {
+        if (text.includes("ZERYNX-RAW-TCP-SMOKE-7D4A9C")) {
           clearTimeout(timer);
           try { ws.close(); } catch {}
           resolve(text);
@@ -117,11 +117,11 @@ try {
     });
   });
 
-  assert.match(responseText, /^HTTP\/1\.[01] \d{3}/, "TCP tunnel must return an HTTP response");
+  assert.ok(responseText.includes("ZERYNX-RAW-TCP-SMOKE-7D4A9C"), "TCP tunnel must echo the exact payload");
   await new Promise((resolve) => setTimeout(resolve, 1200));
   const usageRows = await d1("SELECT used_bytes FROM subscriptions WHERE id=? LIMIT 1", [id]);
   assert.ok(Number(usageRows[0]?.used_bytes || 0) > 0, "real tunnel bytes must be metered into D1");
-  console.log("VLESS WebSocket/TCP end-to-end smoke passed; upstream HTTP response and D1 usage metering verified.");
+  console.log("VLESS WebSocket/TCP end-to-end smoke passed; raw TCP echo and D1 usage metering verified.");
 } finally {
   if (seeded) {
     await d1("DELETE FROM usage_events WHERE subscription_id=?", [id]).catch(() => []);
