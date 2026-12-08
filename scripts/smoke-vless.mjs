@@ -62,7 +62,7 @@ try {
   const uuidBytes = Buffer.from(clientUuid.replaceAll("-", ""), "hex");
   const requestPayload = Buffer.from("GET /generate_204 HTTP/1.1\\r\\nHost: www.google.com\\r\\nConnection: close\\r\\nUser-Agent: ZERYNX-TCP-Smoke\\r\\n\\r\\n", "utf8");
   const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 0, 80, 2, hostBytes.length, ...hostBytes]);
-  const frame = Buffer.concat([vlessHeader, requestPayload]);
+  const frame = Buffer.concat([vlessHeader, chunks[0]]);
   const routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect");
   assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade");
   const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect";
@@ -78,7 +78,7 @@ try {
       reject(new Error("VLESS TCP tunnel timed out"));
     }, 15000);
 
-    ws.addEventListener("open", () => { startedAt = Date.now(); ws.send(frame); });
+    ws.addEventListener("open", () => { startedAt = Date.now(); ws.send(frame); for (const chunk of chunks.slice(1)) ws.send(chunk); });
     ws.addEventListener("message", async (event) => {
       try {
         const chunk = event.data instanceof ArrayBuffer
