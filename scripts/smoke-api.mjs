@@ -31,10 +31,10 @@ try {
   const capacityResponse = await fetch(base + "/api/v1/capacity");
   const capacity = await capacityResponse.json();
   assert.equal(capacityResponse.status, 200);
-  const availablePlan = capacity.plans.find((plan) => plan.availability === "available");
-  if (!availablePlan) throw new Error("No plan slot is available for subscription smoke test");
-  const planCode = availablePlan.quota_gb === 100 ? "100GB" : "50GB";
+  const availablePlan = capacity.plans.find((plan) => plan.server_code === "DE" && plan.availability === "available") || capacity.plans.find((plan) => plan.availability === "available");
+  if (!availablePlan) throw new Error("No server slot is available for subscription smoke test");
   const expectedQuota = availablePlan.quota_gb * 1024 ** 3;
+  assert.deepEqual(capacity.plans.map(p => [p.server_code,p.quota_gb,p.capacity]), [["DE",500,5],["GB",50,5],["US",30,10],["TR",15,20]]);
   const corsResponse = await fetch(base + "/api/v1/health", { headers: { Origin: "https://zerynxit.github.io" } });
   assert.equal(corsResponse.status, 200);
   assert.equal(corsResponse.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
@@ -86,6 +86,8 @@ try {
   assert.equal(created.subscription.validity_days, 7);
   assert.ok(created.subscription_url.startsWith("https://zerynxit.github.io/subscription.html?token="));
   assert.ok(created.config_uri.startsWith("vless://"));
+  assert.equal(created.config_count, 8);
+  assert.ok(created.subscription_feed_url.endsWith("/feed"));
   assert.ok(created.token);
   const workerHost = new URL(base).hostname;
   assert.ok(created.config_uri.includes("@" + workerHost + ":443"), "VLESS URI must target the deployed Worker host");
@@ -97,6 +99,11 @@ try {
 
   const token = new URL(created.subscription_url).searchParams.get("token");
   assert.equal(token, created.token);
+  const feedResponse = await fetch(created.subscription_feed_url, { cache: "no-store" });
+  assert.equal(feedResponse.status, 200, "client subscription feed must be available");
+  const feedText = Buffer.from(await feedResponse.text(), "base64").toString("utf8").trim().split("\\n");
+  assert.equal(feedText.length, 8, "client subscription must contain eight VLESS profiles");
+  assert.ok(feedText.every(uri => uri.startsWith("vless://")), "every feed line must be a VLESS URI");
   const detailsResponse = await fetch(base + "/api/v1/subscriptions/" + token);
   const details = await detailsResponse.json();
   assert.equal(detailsResponse.status, 200);
@@ -105,7 +112,7 @@ try {
   assert.equal(details.subscription.access_enabled, true);
   assert.equal(details.subscription.quota_bytes, expectedQuota);
   assert.ok(details.subscription.seconds_remaining > 6 * 86400);
-  assert.equal(details.subscription.configs.length, 1);
+  assert.equal(details.subscription.configs.length, 8);
   assert.equal(details.subscription.configs[0].uri, created.config_uri);
 
   const publicPlan = capacity.plans.find((plan) => plan.country_code === "GB");
