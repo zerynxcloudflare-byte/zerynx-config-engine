@@ -71,10 +71,10 @@ try {
   const uuidBytes = Buffer.from(clientUuid.replaceAll("-", ""), "hex");
   const prefix = "ZERYNX-RAW-TCP-SMOKE-7D4A9C:";
   const line = Buffer.from(prefix + "x".repeat(4096 - Buffer.byteLength(prefix) - 1) + "\n", "utf8");
-  const chunks = Array.from({ length: 64 }, () => line);
+  const chunks = Array.from({ length: 256 }, () => line);
   const requestPayload = Buffer.concat(chunks);
   const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 2, hostBytes.length, ...hostBytes]);
-  const frame = Buffer.concat([vlessHeader, chunks[0]]);
+  const frame = vlessHeader;
 
   let routeProbe;
   let routeProbeBody = "";
@@ -101,11 +101,7 @@ try {
       reject(new Error("VLESS TCP tunnel timed out"));
     }, 20000);
 
-    ws.addEventListener("open", () => {
-      startedAt = Date.now();
-      ws.send(frame);
-      for (const chunk of chunks.slice(1)) ws.send(chunk);
-    });
+    ws.addEventListener("open", () => ws.send(frame));
     ws.addEventListener("message", async (event) => {
       try {
         const chunk = event.data instanceof ArrayBuffer
@@ -117,6 +113,8 @@ try {
           assert.equal(chunk[0], 0, "VLESS response version must be zero");
           assert.equal(chunk[1], 0, "VLESS response addon length must be zero");
           receivedProtocolHeader = true;
+          startedAt = Date.now();
+          for (const uploadChunk of chunks) ws.send(uploadChunk);
           payload = chunk.subarray(2);
         }
         if (payload.length) received = Buffer.concat([received, payload]);
@@ -144,11 +142,11 @@ try {
   });
 
   const roundTripMs = Date.now() - startedAt;
-  assert.deepEqual(response, requestPayload, "TCP tunnel must echo all 256 KiB byte-for-byte");
+  assert.deepEqual(response, requestPayload, "TCP tunnel must echo all 1 MiB byte-for-byte");
   await new Promise((resolve) => setTimeout(resolve, 1200));
   const usageRows = await d1("SELECT used_bytes FROM subscriptions WHERE id=? LIMIT 1", [id]);
   const meteredBytes = Number(usageRows[0]?.used_bytes || 0);
-  assert.ok(meteredBytes >= requestPayload.length * 2, "upload and download bytes must both be metered into D1");
+  assert.equal(meteredBytes, requestPayload.length * 2, "D1 metering must exactly equal the upload plus download payload bytes");
   const effectiveMbps = (requestPayload.length * 2 * 8) / (roundTripMs * 1000);
   console.log(JSON.stringify({
     test: "VLESS WebSocket/TCP end-to-end",
