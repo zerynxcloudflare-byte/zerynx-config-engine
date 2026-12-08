@@ -1,21 +1,8 @@
-interface ProbeEnv {
-  DB?: D1Database;
-  RATE_LIMIT?: KVNamespace;
-  BOT_STATE?: KVNamespace;
-}
-
 export default {
-  async fetch(_request: Request, env: ProbeEnv): Promise<Response> {
-    return new Response(JSON.stringify({
-      ok: true,
-      env_present: Boolean(env),
-      db: Boolean(env?.DB),
-      rate_limit: Boolean(env?.RATE_LIMIT),
-      bot_state: Boolean(env?.BOT_STATE),
-      keys: env ? Object.keys(env) : []
-    }), {
+  async fetch(): Promise<Response> {
+    return new Response("ZERYNX_MINIMAL_WORKER_OK", {
       status: 200,
-      headers: { "content-type": "application/json; charset=utf-8" }
+      headers: { "content-type": "text/plain; charset=utf-8" }
     });
   }
 };
