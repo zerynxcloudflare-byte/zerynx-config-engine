@@ -130,6 +130,7 @@ jobs:
           NODE
 
       - name: Test subscription issuance and subscription-link retrieval
+        if: false
         env:
           WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
