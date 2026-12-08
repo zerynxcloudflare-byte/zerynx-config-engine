@@ -1,5 +1,3 @@
-import { handleVlessWebSocket } from "./vless";
-
 interface Env {
   DB?: D1Database;
   APP_ENV?: string;
@@ -361,7 +359,6 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (path === "/api/v1/capacity" && request.method === "GET") return capacity(env);
   if (path === "/api/v1/admin/nodes" && request.method === "POST") return upsertNode(request, env);
   if (path === "/api/v1/admin/subscriptions" && request.method === "POST") return createSubscription(request, env);
-  if (path === "/api/v1/connect" && request.method === "GET") return handleVlessWebSocket(request, env);
   if (path === "/api/v1/usage/report" && request.method === "POST") return ingestUsage(request, env);
   if (path === "/api/v1/configs/create" && request.method === "POST") {
     const limited = await enforceRateLimit(request, env, "config-create", 5, 60);
