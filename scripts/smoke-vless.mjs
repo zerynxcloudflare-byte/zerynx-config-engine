@@ -72,12 +72,13 @@ try {
     ws.binaryType = "arraybuffer";
     let receivedProtocolHeader = false;
     let response = Buffer.alloc(0);
+    let startedAt = 0;
     const timer = setTimeout(() => {
       try { ws.close(); } catch {}
       reject(new Error("VLESS TCP tunnel timed out"));
     }, 15000);
 
-    ws.addEventListener("open", () => ws.send(frame));
+    ws.addEventListener("open", () => { startedAt = Date.now(); ws.send(frame); });
     ws.addEventListener("message", async (event) => {
       try {
         const chunk = event.data instanceof ArrayBuffer
@@ -91,7 +92,7 @@ try {
         }
         response = Buffer.concat([response, chunk]);
         const text = response.toString("utf8");
-        if (text.includes("ZERYNX-RAW-TCP-SMOKE-7D4A9C")) {
+        if (response.length >= requestPayload.length) {
           clearTimeout(timer);
           try { ws.close(); } catch {}
           resolve(text);
@@ -114,11 +115,14 @@ try {
     });
   });
 
-  assert.ok(responseText.includes("ZERYNX-RAW-TCP-SMOKE-7D4A9C"), "TCP tunnel must echo the exact payload");
+  const roundTripMs = Date.now() - startedAt;
+  assert.deepEqual(Buffer.from(responseText, "utf8"), requestPayload, "TCP tunnel must echo the complete payload byte-for-byte");
   await new Promise((resolve) => setTimeout(resolve, 1200));
   const usageRows = await d1("SELECT used_bytes FROM subscriptions WHERE id=? LIMIT 1", [id]);
-  assert.ok(Number(usageRows[0]?.used_bytes || 0) > 0, "real tunnel bytes must be metered into D1");
-  console.log("VLESS WebSocket/TCP end-to-end smoke passed; raw TCP echo and D1 usage metering verified.");
+  const meteredBytes = Number(usageRows[0]?.used_bytes || 0);
+  assert.ok(meteredBytes >= requestPayload.length * 2, "upload and download bytes must both be metered into D1");
+  const effectiveMbps = (requestPayload.length * 2 * 8) / (roundTripMs * 1000);
+  console.log(JSON.stringify({ test: "VLESS WebSocket/TCP end-to-end", payload_bytes_each_direction: requestPayload.length, round_trip_ms: roundTripMs, measured_transfer_mbps: Number(effectiveMbps.toFixed(3)), d1_metered_bytes: meteredBytes }));
 } finally {
   if (seeded) {
     await d1("DELETE FROM usage_events WHERE subscription_id=?", [id]).catch(() => []);
