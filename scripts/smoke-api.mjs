@@ -38,6 +38,18 @@ try {
   const corsResponse = await fetch(base + "/api/v1/health", { headers: { Origin: "https://zerynxit.github.io" } });
   assert.equal(corsResponse.status, 200);
   assert.equal(corsResponse.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
+  const preflight = await fetch(base + "/api/v1/configs/create", {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://zerynxit.github.io",
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type"
+    }
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
+  assert.ok((preflight.headers.get("access-control-allow-methods") || "").includes("POST"));
+  assert.ok((preflight.headers.get("access-control-allow-headers") || "").toLowerCase().includes("content-type"));
 
   const requestBody = JSON.stringify({ plan_code: planCode });
   let response;
@@ -100,7 +112,11 @@ try {
   if (!publicPlan || publicPlan.availability !== "available") throw new Error("50GB public Config Center plan is not available for smoke test");
   const publicResponse = await fetch(base + "/api/v1/configs/create", {
     method: "POST",
-    headers: { "content-type": "application/json", "cache-control": "no-cache" },
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "no-cache",
+      Origin: "https://zerynxit.github.io"
+    },
     body: JSON.stringify({ plan_code: "50GB" }),
     signal: AbortSignal.timeout(10000)
   });
@@ -109,6 +125,7 @@ try {
   try { publicCreated = JSON.parse(publicText); }
   catch { throw new Error("Public Config Center endpoint returned non-JSON: HTTP " + publicResponse.status + " " + publicText.slice(0, 220)); }
   assert.equal(publicResponse.status, 201, "public config creation must return 201: " + JSON.stringify(publicCreated));
+  assert.equal(publicResponse.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
   assert.equal(publicCreated.ok, true);
   assert.equal(publicCreated.subscription.quota_bytes, 50 * 1024 ** 3);
   assert.equal(publicCreated.subscription.validity_days, 7);
