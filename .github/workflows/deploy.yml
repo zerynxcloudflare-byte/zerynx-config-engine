@@ -134,8 +134,8 @@ jobs:
           const capacity = await requestJson(base + '/api/v1/capacity', 'capacity endpoint');
           const capacityData = capacity.data;
           assert.equal(capacityData.ok, true);
-          assert.deepEqual(capacityData.plans.map(p => [p.country_code, p.quota_gb, p.validity_days, p.capacity]), [
-            ['DE', 100, 7, 25], ['GB', 50, 7, 25]
+          assert.deepEqual(capacityData.plans.map(p => [p.server_code, p.quota_gb, p.capacity]), [
+            ['DE', 500, 5], ['GB', 50, 5], ['US', 30, 10], ['TR', 15, 20]
           ]);
           console.log('Production Worker root, D1 health and capacity checks passed.');
           NODE
