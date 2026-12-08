@@ -61,7 +61,7 @@ jobs:
 
       - name: Smoke test deployed Worker API
         env:
-          WORKER_BASE_URL: https://zerynx-minimal-probe-bound.pite-harry.workers.dev
+          WORKER_BASE_URL: https://zerynx-vless-prod.pite-harry.workers.dev
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -106,7 +106,7 @@ jobs:
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          WORKER_BASE_URL: https://zerynx-minimal-probe-bound.pite-harry.workers.dev
+          WORKER_BASE_URL: https://zerynx-vless-prod.pite-harry.workers.dev
         run: node scripts/smoke-vless.mjs
 
       - name: Capture Worker runtime exception details
@@ -114,9 +114,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          WORKER_BASE_URL: https://zerynx-minimal-probe-bound.pite-harry.workers.dev
+          WORKER_BASE_URL: https://zerynx-vless-prod.pite-harry.workers.dev
         run: |
-          (timeout 12s npx wrangler tail zerynx-minimal-probe-bound --format pretty > worker-tail.log 2>&1) &
+          (timeout 12s npx wrangler tail zerynx-vless-prod --format pretty > worker-tail.log 2>&1) &
           TAIL_PID=$!
           sleep 3
           node scripts/smoke-vless.mjs || true
