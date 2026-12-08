@@ -1,5 +1,5 @@
-name = "zerynx-config-binding-probe"
-main = "src/minimal-probe.ts"
+name = "zerynx-config-engine-prod"
+main = "src/index.ts"
 compatibility_date = "2026-12-08"
 workers_dev = true
 minify = true
