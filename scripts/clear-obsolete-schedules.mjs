@@ -10,7 +10,8 @@ const workerNames = [
   "zerynx-config-prod",
   "zerynx-config-final",
   "zerynx-minimal-probe-bound",
-  "zerynx-vless-prod"
+  "zerynx-vless-prod",
+  "zerynx-config-center-prod"
 ];
 
 for (const name of workerNames) {
