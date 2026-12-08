@@ -218,29 +218,73 @@ async function upsertNode(request: Request, env: Env): Promise<Response> {
 }
 
 
+async function issueSubscription(request: Request, env: Env, planCode: string): Promise<Response> {
+  const db = dbUnavailable(env);
+  if (db) return db;
+  const id = crypto.randomUUID();
+  const userId = crypto.randomUUID();
+  const token = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
+  const clientUuid = crypto.randomUUID();
+  const tokenHash = await sha256(token);
+  const uuidHash = await sha256(clientUuid.toLowerCase());
+  const quotaBytes = planCode === "100GB" ? 107374182400 : 53687091200;
+  // Legacy capacity buckets are internal plan buckets, not a promise of exit geography.
+  const capacityBucket = planCode === "100GB" ? "DE" : "GB";
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const host = new URL(request.url).hostname;
+  const configUri = "vless://" + clientUuid + "@" + host +
+    ":443?encryption=none&security=tls&sni=" + encodeURIComponent(host) +
+    "&type=ws&host=" + encodeURIComponent(host) +
+    "&path=" + encodeURIComponent("/api/v1/connect") +
+    "#ZERYNX-Edge-" + (planCode === "100GB" ? "100G" : "50G");
+  try {
+    await env.DB!.batch([
+      env.DB!.prepare(
+        "INSERT INTO subscriptions (id, user_id, token_hash, status, expires_at, quota_bytes, used_bytes, country_code) VALUES (?, ?, ?, 'active', ?, ?, 0, ?)"
+      ).bind(id, userId, tokenHash, expiresAt, quotaBytes, capacityBucket),
+      env.DB!.prepare(
+        "INSERT INTO client_credentials (id, subscription_id, uuid_hash) VALUES (?, ?, ?)"
+      ).bind(crypto.randomUUID(), id, uuidHash),
+      env.DB!.prepare(
+        "INSERT INTO config_profiles (id, subscription_id, protocol, display_name, config_uri, enabled) VALUES (?, ?, 'vless-ws-tls', ?, ?, 1)"
+      ).bind(crypto.randomUUID(), id, "ZERYNX Edge " + planCode, configUri),
+      env.DB!.prepare(
+        "INSERT INTO audit_events (id, event_type, subject_id, detail_json) VALUES (?, 'subscription.created', ?, ?)"
+      ).bind(crypto.randomUUID(), id, JSON.stringify({ plan_code: planCode, validity_days: 7 }))
+    ]);
+    const subscriptionUrl = "https://zerynxit.github.io/subscription.html?token=" + token;
+    return json({
+      ok: true,
+      subscription: { id, plan_code: planCode, plan_name: "Global " + planCode, quota_bytes: quotaBytes, validity_days: 7, expires_at: expiresAt },
+      subscription_url: subscriptionUrl,
+      config_uri: configUri,
+      token
+    }, 201);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("COUNTRY_CAPACITY_REACHED")) return json({ ok: false, error: "PLAN_CAPACITY_REACHED" }, 409);
+    console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE", message);
+    return json({ ok: false, error: "SUBSCRIPTION_CREATE_FAILED" }, 503);
+  }
+}
+
 async function createSubscription(request: Request, env: Env): Promise<Response> {
- if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok:false,error:"UNAUTHORIZED" },401);
- const db=dbUnavailable(env);if(db)return db;
- const body=await readJson(request,env);if(!body)return json({ok:false,error:"INVALID_JSON_OR_BODY_TOO_LARGE"},400);
- const planCode=body.plan_code==="50GB"?"50GB":body.plan_code==="100GB"?"100GB":"";
- if(!planCode)return json({ok:false,error:"INVALID_PLAN",allowed:["100GB","50GB"]},400);
- const id=crypto.randomUUID();const userId=crypto.randomUUID();
- const token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
- const clientUuid=crypto.randomUUID();const tokenHash=await sha256(token);const uuidHash=await sha256(clientUuid.toLowerCase());
- const quotaBytes=planCode==="100GB"?107374182400:53687091200;
- const bucket=planCode==="100GB"?"DE":"GB";
- const expiresAt=new Date(Date.now()+7*24*60*60*1000).toISOString();
- const host=new URL(request.url).hostname;
- const configUri="vless://"+clientUuid+"@"+host+":443?encryption=none&security=tls&sni="+encodeURIComponent(host)+"&type=ws&host="+encodeURIComponent(host)+"&path="+encodeURIComponent("/api/v1/connect")+"#ZERYNX-Edge-"+(planCode==="100GB"?"100G":"50G");
- try {
-  await env.DB!.batch([
-   env.DB!.prepare("INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,0,?)").bind(id,userId,tokenHash,expiresAt,quotaBytes,bucket),
-   env.DB!.prepare("INSERT INTO client_credentials (id,subscription_id,uuid_hash) VALUES (?,?,?)").bind(crypto.randomUUID(),id,uuidHash),
-   env.DB!.prepare("INSERT INTO config_profiles (id,subscription_id,protocol,display_name,config_uri,enabled) VALUES (?,?,'vless-ws-tls',?,?,1)").bind(crypto.randomUUID(),id,"ZERYNX Edge "+planCode,configUri),
-   env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.created',?,?)").bind(crypto.randomUUID(),id,JSON.stringify({plan_code:planCode,validity_days:7}))
-  ]);
-  return json({ok:true,subscription:{id,plan_code:planCode,quota_bytes:quotaBytes,validity_days:7,expires_at:expiresAt},subscription_url:"https://zerynxit.github.io/subscription.html?token="+token,config_uri:configUri,token},201);
- }catch(error){const m=error instanceof Error?error.message:"";if(m.includes("COUNTRY_CAPACITY_REACHED"))return json({ok:false,error:"PLAN_CAPACITY_REACHED"},409);console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE",m);return json({ok:false,error:"SUBSCRIPTION_CREATE_FAILED"},503);}
+  if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+  const body = await readJson(request, env);
+  if (!body) return json({ ok: false, error: "INVALID_JSON_OR_BODY_TOO_LARGE" }, 400);
+  const planCode = body.plan_code === "50GB" ? "50GB" : body.plan_code === "100GB" ? "100GB" : "";
+  if (!planCode) return json({ ok: false, error: "INVALID_PLAN", allowed: ["100GB", "50GB"] }, 400);
+  return issueSubscription(request, env, planCode);
+}
+
+async function createPublicSubscription(request: Request, env: Env): Promise<Response> {
+  const limited = await enforceRateLimit(request, env, "public-config-create", 1, 604800);
+  if (limited) return limited;
+  const body = await readJson(request, env);
+  if (!body) return json({ ok: false, error: "INVALID_JSON_OR_BODY_TOO_LARGE" }, 400);
+  const planCode = body.plan_code === "50GB" ? "50GB" : body.plan_code === "100GB" ? "100GB" : "";
+  if (!planCode) return json({ ok: false, error: "INVALID_PLAN", allowed: ["100GB", "50GB"] }, 400);
+  return issueSubscription(request, env, planCode);
 }
 
 async function subscription(request: Request, env: Env, token: string): Promise<Response> {
@@ -291,6 +335,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
         node: row.node_name,
         node_region: row.node_region,
         country_code: row.country_code,
+        plan_name: quota === 107374182400 ? "Global 100GB" : quota === 53687091200 ? "Global 50GB" : "Global",
         configs: profiles
       }
     });
@@ -364,9 +409,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (path === "/api/v1/connect" && request.method === "GET") return handleVlessWebSocket(request, env);
   if (path === "/api/v1/usage/report" && request.method === "POST") return ingestUsage(request, env);
   if (path === "/api/v1/configs/create" && request.method === "POST") {
-    const limited = await enforceRateLimit(request, env, "config-create", 5, 60);
-    if (limited) return limited;
-    return createSubscription(request, env);
+    return createPublicSubscription(request, env);
   }
   const match = path.match(/^\/api\/v1\/subscriptions\/([A-Za-z0-9_-]+)$/);
   if (match && request.method === "GET") return subscription(request, env, match[1]);
