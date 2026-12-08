@@ -141,9 +141,8 @@ jobs:
           assert.equal(healthData.ok, true);
           assert.equal(healthData.control_plane, 'operational');
           assert.equal(healthData.database, 'connected');
-          const capacity = await request(base + '/api/v1/capacity');
-          assert.equal(capacity.response.status, 200, 'capacity endpoint: ' + capacity.body.slice(0, 300));
-          const capacityData = JSON.parse(capacity.body);
+          const capacity = await requestJson(base + '/api/v1/capacity', 'capacity endpoint');
+          const capacityData = capacity.data;
           assert.equal(capacityData.ok, true);
           assert.deepEqual(capacityData.plans.map(p => [p.country_code, p.quota_gb, p.validity_days, p.capacity]), [
             ['DE', 100, 7, 25], ['GB', 50, 7, 25]
