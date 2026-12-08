@@ -9,7 +9,7 @@ const apiToken = process.env.CF_API_TOKEN;
 if (!base || !adminToken || !accountId || !apiToken) throw new Error("Missing API smoke-test environment");
 
 const wrangler = await readFile("wrangler.toml", "utf8");
-const databaseId = wrangler.match(/database_id\\s*=\\s*"([^"]+)"/)?.[1];
+const databaseId = wrangler.match(/database_id\s*=\s*"([^"]+)"/)?.[1];
 if (!databaseId || databaseId.startsWith("REPLACE_")) throw new Error("D1 database ID missing");
 
 async function d1(sql, params = []) {
@@ -37,8 +37,8 @@ try {
   assert.equal(created.ok, true);
   assert.equal(created.subscription.quota_bytes, 107374182400);
   assert.equal(created.subscription.validity_days, 7);
-  assert.match(created.subscription_url, /^https:\\/\\/zerynxit\\.github\\.io\\/subscription\\.html\\?token=/);
-  assert.match(created.config_uri, /^vless:\\/\\//);
+  assert.ok(created.subscription_url.startsWith("https://zerynxit.github.io/subscription.html?token="));
+  assert.ok(created.config_uri.startsWith("vless://"));
   assert.ok(created.token);
   const workerHost = new URL(base).hostname;
   assert.ok(created.config_uri.includes("@" + workerHost + ":443"), "VLESS URI must target the deployed Worker host");
