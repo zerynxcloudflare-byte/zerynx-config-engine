@@ -169,8 +169,8 @@ jobs:
             console.log('Diagnostic response:', JSON.stringify({
               path,
               status: response.status,
-              title: body.match(/<title>(.*?)<\\/title>/i)?.[1] || null,
-              cloudflareError: body.match(/Error \\d{3,4}/)?.[0] || null,
+              title: body.match(/<title>(.*?)<\/title>/i)?.[1] || null,
+              cloudflareError: body.match(/Error \d{3,4}/)?.[0] || null,
               ray: response.headers.get('cf-ray'),
               contentType: response.headers.get('content-type')
             }));
