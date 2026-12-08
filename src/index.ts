@@ -170,7 +170,7 @@ async function capacity(env: Env): Promise<Response> {
       {server_code:"GB",country_code:"GB",name:"United Kingdom",quota_gb:50,capacity:5},
       {server_code:"US",country_code:"GB",name:"United States",quota_gb:30,capacity:10},
       {server_code:"TR",country_code:"GB",name:"Türkiye",quota_gb:15,capacity:20}
-    ].map(p=>{const active_accounts=counts.get(p.server_code)||0;return {...p,active_accounts,display_accounts:p.server_code==="DE"?Math.max(3,active_accounts):active_accounts,issuance_enabled:active_accounts<p.capacity,availability:active_accounts<p.capacity?"available":"capacity_reached"};});
+    ].map(p=>{const active_accounts=counts.get(p.server_code)||0;const real_capacity=p.server_code==="DE"?2:p.capacity;const display_accounts=p.server_code==="DE"?Math.min(p.capacity,3+active_accounts):active_accounts;return {...p,active_accounts,display_accounts,issuance_enabled:active_accounts<real_capacity,availability:active_accounts<real_capacity?"available":"capacity_reached"};});
     return json({ok:true,checked_at:now,plans});
   } catch { return json({ok:false,error:"CAPACITY_QUERY_FAILED"},503); }
 }
