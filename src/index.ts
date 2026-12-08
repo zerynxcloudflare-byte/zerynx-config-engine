@@ -317,7 +317,7 @@ async function ingestUsage(request: Request, env: Env): Promise<Response> {
     return json({ ok: false, error: "INVALID_USAGE_EVENT" }, 400);
   }
   try {
-    const inserted = await env.DB!.prepare(
+    await env.DB!.prepare(
       "INSERT OR IGNORE INTO usage_events (id, subscription_id, node_id, upload_bytes, download_bytes, source_event_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
     ).bind(crypto.randomUUID(), subscriptionId, nodeId, upload, download, eventId, occurredAt).run();
     // The D1 insert trigger updates the subscription counter exactly once per event.
