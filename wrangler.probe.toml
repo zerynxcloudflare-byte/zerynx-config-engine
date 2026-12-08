@@ -3,3 +3,8 @@ main = "src/minimal-probe.ts"
 compatibility_date = "2026-12-08"
 workers_dev = true
 minify = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "zerynx-config-engine"
+database_id = "107476f4-aa4a-4da3-9c31-0ff24aa28389"
