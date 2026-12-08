@@ -138,7 +138,7 @@ try {
   assert.equal(publicCreated.config_count, 8);
   const publicFeed = await fetch(publicCreated.subscription_feed_url, { cache: "no-store" });
   assert.equal(publicFeed.status, 200);
-  assert.equal(Buffer.from(await publicFeed.text(), "base64").toString("utf8").trim().split(/\\r?\\n/).length, 8);
+  assert.equal(Buffer.from(await publicFeed.text(), "base64").toString("utf8").trim().split(/\r?\n/).length, 8);
   assert.equal(publicCreated.subscription.validity_days, 7);
   assert.ok(publicCreated.subscription_url.startsWith("https://zerynxit.github.io/subscription.html?token="));
   assert.ok(publicCreated.config_uri.startsWith("vless://"));
