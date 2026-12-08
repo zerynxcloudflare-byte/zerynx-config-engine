@@ -66,6 +66,8 @@ try {
   );
   const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 0, 80, 2, hostBytes.length, ...hostBytes]);
   const frame = Buffer.concat([vlessHeader, requestPayload]);
+  const routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect");
+  assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade");
   const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect";
 
   const responseText = await new Promise((resolve, reject) => {
@@ -105,7 +107,7 @@ try {
     });
     ws.addEventListener("error", () => {
       clearTimeout(timer);
-      reject(new Error("WebSocket transport failed"));
+      reject(new Error("WebSocket transport failed: " + (event?.message || "handshake rejected")));
     });
     ws.addEventListener("close", () => {
       if (!receivedProtocolHeader || response.length === 0) {

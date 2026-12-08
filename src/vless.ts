@@ -7,7 +7,7 @@ async function eventBytes(data:unknown):Promise<Uint8Array>{if(data instanceof A
 export async function handleVlessWebSocket(request:Request,env:VlessEnv):Promise<Response>{
  if(!env.DB)return new Response("Service unavailable",{status:503});
  if(request.headers.get("Upgrade")?.toLowerCase()!=="websocket")return new Response("WebSocket upgrade required",{status:426,headers:{Upgrade:"websocket"}});
- const pair=new WebSocketPair();const client=pair[0];const server=pair[1];server.accept({allowHalfOpen:true});
+ const pair=new WebSocketPair();const client=pair[0];const server=pair[1];server.accept();
  let upstream:ReturnType<typeof connect>|undefined;let writer:WritableStreamDefaultWriter<Uint8Array>|undefined;let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
  let usage:UsageState|undefined;let initialized=false;let closed=false;let uploaded=0;let downloaded=0;let committedUpload=0;let committedDownload=0;
  let writeQueue:Promise<void>=Promise.resolve();let flushQueue:Promise<void>=Promise.resolve();
