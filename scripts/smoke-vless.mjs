@@ -97,7 +97,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
   assert.equal(routeProbe?.status, 426, "VLESS route must require WebSocket upgrade; last probe: " + routeProbeError);
-  const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect";
+  const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect?profile=1";
 
   let startedAt = 0;
   let response;
