@@ -319,9 +319,14 @@ async function ingestUsage(request: Request, env: Env): Promise<Response> {
     return json({ ok: false, error: "INVALID_USAGE_EVENT" }, 400);
   }
   try {
-    await env.DB!.prepare(
+    const inserted = await env.DB!.prepare(
       "INSERT OR IGNORE INTO usage_events (id, subscription_id, node_id, upload_bytes, download_bytes, source_event_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
     ).bind(crypto.randomUUID(), subscriptionId, nodeId, upload, download, eventId, occurredAt).run();
+    if (Number(inserted.meta?.changes || 0) > 0) {
+      await env.DB!.prepare(
+        "UPDATE subscriptions SET used_bytes = MIN(COALESCE(quota_bytes, 9223372036854775807), used_bytes + ?), last_usage_at = ?, updated_at = ? WHERE id = ?"
+      ).bind(upload + download, occurredAt, new Date().toISOString(), subscriptionId).run();
+    }
     const totals = await env.DB!.prepare(
       "SELECT used_bytes, last_usage_at FROM subscriptions WHERE id = ? LIMIT 1"
     ).bind(subscriptionId).first<{ used_bytes: number; last_usage_at: string | null }>();
