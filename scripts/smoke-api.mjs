@@ -27,15 +27,26 @@ async function d1(sql, params = []) {
 
 let subscriptionId = "";
 try {
+  const capacityResponse = await fetch(base + "/api/v1/capacity");
+  const capacity = await capacityResponse.json();
+  assert.equal(capacityResponse.status, 200);
+  const availablePlan = capacity.plans.find((plan) => plan.availability === "available");
+  if (!availablePlan) throw new Error("No plan slot is available for subscription smoke test");
+  const planCode = availablePlan.quota_gb === 100 ? "100GB" : "50GB";
+  const expectedQuota = availablePlan.quota_gb * 1024 ** 3;
+  const corsResponse = await fetch(base + "/api/v1/health", { headers: { Origin: "https://zerynxit.github.io" } });
+  assert.equal(corsResponse.status, 200);
+  assert.equal(corsResponse.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
+
   const response = await fetch(base + "/api/v1/admin/subscriptions", {
     method: "POST",
     headers: { authorization: "Bearer " + adminToken, "content-type": "application/json" },
-    body: JSON.stringify({ plan_code: "100GB" })
+    body: JSON.stringify({ plan_code: planCode })
   });
   const created = await response.json();
   assert.equal(response.status, 201, "subscription creation must return 201: " + JSON.stringify(created));
   assert.equal(created.ok, true);
-  assert.equal(created.subscription.quota_bytes, 107374182400);
+  assert.equal(created.subscription.quota_bytes, expectedQuota);
   assert.equal(created.subscription.validity_days, 7);
   assert.ok(created.subscription_url.startsWith("https://zerynxit.github.io/subscription.html?token="));
   assert.ok(created.config_uri.startsWith("vless://"));
@@ -56,7 +67,7 @@ try {
   assert.equal(details.ok, true);
   assert.equal(details.subscription.status, "active");
   assert.equal(details.subscription.access_enabled, true);
-  assert.equal(details.subscription.quota_bytes, 107374182400);
+  assert.equal(details.subscription.quota_bytes, expectedQuota);
   assert.ok(details.subscription.seconds_remaining > 6 * 86400);
   assert.equal(details.subscription.configs.length, 1);
   assert.equal(details.subscription.configs[0].uri, created.config_uri);
