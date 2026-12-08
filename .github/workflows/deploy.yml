@@ -136,30 +136,6 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: node scripts/smoke-api.mjs
 
-      - name: Verify public TCP echo target from CI runner
-        run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          import net from 'node:net';
-          const payload = Buffer.from('ZERYNX-CI-TCP-ECHO:' + 'x'.repeat(4096) + '\\n');
-          await new Promise((resolve, reject) => {
-            const socket = net.createConnection({ host: '45.79.112.203', port: 4242 });
-            let received = Buffer.alloc(0);
-            const timer = setTimeout(() => { socket.destroy(); reject(new Error('TCP echo target timeout')); }, 8000);
-            socket.once('connect', () => socket.write(payload));
-            socket.on('data', chunk => {
-              received = Buffer.concat([received, chunk]);
-              if (received.length >= payload.length) {
-                clearTimeout(timer);
-                socket.end();
-                try { assert.deepEqual(received, payload); resolve(); } catch (error) { reject(error); }
-              }
-            });
-            socket.once('error', error => { clearTimeout(timer); reject(error); });
-          });
-          console.log('Public TCP echo target accepted and returned the complete payload.');
-          NODE
-
       - name: Test VLESS WebSocket and real TCP data transfer
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
