@@ -31,6 +31,3 @@ id = "__RATE_LIMIT_KV_ID__"
 [[kv_namespaces]]
 binding = "BOT_STATE"
 id = "__BOT_STATE_KV_ID__"
-
-[triggers]
-crons = ["*/5 * * * *"]
