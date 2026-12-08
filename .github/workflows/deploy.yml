@@ -53,6 +53,29 @@ jobs:
         run: npx wrangler deploy --config wrangler.toml
 
 
+      - name: Smoke test deployed Worker API
+        env:
+          WORKER_BASE_URL: https://zerynx-config-engine.pite-harry.workers.dev
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const base = process.env.WORKER_BASE_URL;
+          const healthResponse = await fetch(`${base}/api/v1/health`);
+          assert.equal(healthResponse.status, 200, 'health endpoint must return HTTP 200');
+          const health = await healthResponse.json();
+          assert.equal(health.ok, true, 'health endpoint must report ok');
+          assert.equal(health.control_plane, 'operational', 'control plane must be operational');
+          assert.equal(health.database, 'connected', 'D1 must be connected');
+          const capacityResponse = await fetch(`${base}/api/v1/capacity`);
+          assert.equal(capacityResponse.status, 200, 'capacity endpoint must return HTTP 200');
+          const capacity = await capacityResponse.json();
+          assert.equal(capacity.ok, true, 'capacity endpoint must report ok');
+          assert.deepEqual(capacity.plans.map(p => [p.country_code, p.quota_gb, p.validity_days, p.capacity]), [
+            ['DE', 100, 7, 25], ['GB', 50, 7, 25]
+          ]);
+          console.log('Worker health and country capacity smoke tests passed.');
+          NODE
+
       - name: Configure optional Worker secrets
         env:
           WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
