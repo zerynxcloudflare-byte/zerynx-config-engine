@@ -33,6 +33,7 @@ test("Germany displays five slots but only two real accounts can be issued", () 
   assert.throws(()=>insertSubscription("de-2","DE"),/SERVER_CAPACITY_REACHED/);
   assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM subscriptions WHERE server_code='DE' AND status='active'").get().count),2);
   assert.doesNotThrow(()=>db.prepare("UPDATE subscriptions SET used_bytes=quota_bytes WHERE id=?").run("de-0"));
+  db.prepare("DELETE FROM subscriptions WHERE server_code='DE'").run();
 });
 
 test("UK, US and Türkiye enforce their independent account limits", () => {
@@ -42,6 +43,7 @@ test("UK, US and Türkiye enforce their independent account limits", () => {
   assert.throws(()=>insertSubscription("us-over","US"),/SERVER_CAPACITY_REACHED/);
   for(let i=0;i<20;i++)insertSubscription("tr-"+i,"TR");
   assert.throws(()=>insertSubscription("tr-over","TR"),/SERVER_CAPACITY_REACHED/);
+  db.prepare("DELETE FROM subscriptions WHERE server_code IN ('GB','US','TR')").run();
 });
 
 test("all four server plans enforce their own exact quota", () => {
