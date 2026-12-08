@@ -1,6 +1,7 @@
 name = "zerynx-config-engine-prod"
 main = "src/index.ts"
 compatibility_date = "2026-12-08"
+compatibility_flags = ["legacy_module_registry"]
 workers_dev = true
 minify = true
 
