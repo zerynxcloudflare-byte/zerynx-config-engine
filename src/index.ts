@@ -168,8 +168,8 @@ async function capacity(env: Env): Promise<Response> {
     const plans = [
       {server_code:"DE",country_code:"DE",name:"Germany",quota_gb:500,capacity:5},
       {server_code:"GB",country_code:"GB",name:"United Kingdom",quota_gb:50,capacity:5},
-      {server_code:"US",country_code:"GB",name:"United States",quota_gb:30,capacity:10},
-      {server_code:"TR",country_code:"GB",name:"Türkiye",quota_gb:15,capacity:20}
+      {server_code:"US",country_code:"US",name:"United States",quota_gb:30,capacity:10},
+      {server_code:"TR",country_code:"TR",name:"Türkiye",quota_gb:15,capacity:20}
     ].map(p=>{const active_accounts=counts.get(p.server_code)||0;const reserved_accounts=p.server_code==="DE"?1:0;const real_capacity=p.capacity-reserved_accounts;const display_accounts=reserved_accounts+active_accounts;return {...p,active_accounts,display_accounts,issuance_enabled:active_accounts<real_capacity,availability:active_accounts<real_capacity?"available":"capacity_reached"};});
     return json({ok:true,checked_at:now,plans});
   } catch { return json({ok:false,error:"CAPACITY_QUERY_FAILED"},503); }
@@ -238,7 +238,7 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const clientUuid=crypto.randomUUID(),tokenHash=await sha256(token),uuidHash=await sha256(clientUuid.toLowerCase());
   const host=new URL(request.url).hostname,tag=({DE:"Germany",GB:"UK",US:"USA",TR:"Türkiye"} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
   const configUris=Array.from({length:8},(_,i)=>"vless://"+clientUuid+"@"+host+":443?encryption=none&security=tls&sni="+encodeURIComponent(host)+"&type=ws&host="+encodeURIComponent(host)+"&path="+encodeURIComponent("/api/v1/connect?profile="+(i+1))+"#ZERYNX-"+tag+"-"+String(i+1).padStart(2,"0"));
-  const countryCode=serverCode==="DE"?"DE":"GB",planCode=plan.quotaGb+"GB";
+  const countryCode=serverCode,planCode=plan.quotaGb+"GB";
   try{
     const statements=[
       env.DB!.prepare("INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code,server_code,unlimited_expiry,created_at,owner_ip_hash) VALUES (?,?,?,'active',?,?,0,?,?,?,?,?)").bind(id,userId,tokenHash,expiresAt,quotaBytes,countryCode,serverCode,unlimitedExpiry?1:0,createdAt,ownerIpHash),
