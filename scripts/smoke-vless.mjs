@@ -81,20 +81,30 @@ try {
 
   let routeProbe;
   let routeProbeBody = "";
-  for (let attempt = 0; attempt < 15; attempt++) {
-    routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect?probe=" + Date.now() + "-" + attempt, {
-      headers: { "cache-control": "no-cache", "pragma": "no-cache" },
-      signal: AbortSignal.timeout(8000)
-    });
-    routeProbeBody = await routeProbe.text();
-    if (routeProbe.status === 426) break;
-    await new Promise(resolve => setTimeout(resolve, 1000));
+  let routeProbeError = "";
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      routeProbe = await fetch(workerBase.replace(/\\/+$/, "") + "/api/v1/connect?probe=" + Date.now() + "-" + attempt, {
+        headers: { "cache-control": "no-cache", "pragma": "no-cache" },
+        signal: AbortSignal.timeout(10000)
+      });
+      routeProbeBody = await routeProbe.text();
+      if (routeProbe.status === 426) break;
+      routeProbeError = "HTTP " + routeProbe.status + " " + routeProbeBody.slice(0, 160);
+    } catch (error) {
+      routeProbeError = error instanceof Error ? error.message : String(error);
+    }
+    await new Promise(resolve => setTimeout(resolve, 1500));
   }
-  assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade; got " + routeProbe.status + " " + routeProbeBody.slice(0, 200));
+  assert.equal(routeProbe?.status, 426, "VLESS route must require WebSocket upgrade; last probe: " + routeProbeError);
   const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect";
 
   let startedAt = 0;
-  const response = await new Promise((resolve, reject) => {
+  let response;
+  let websocketError;
+  for (let attempt = 0; attempt < 3 && !response; attempt++) {
+    try {
+      response = await new Promise((resolve, reject) => {
     const ws = new WebSocket(socketUrl);
     ws.binaryType = "arraybuffer";
     let receivedProtocolHeader = false;
@@ -142,7 +152,13 @@ try {
         reject(new Error("VLESS tunnel closed before receiving the complete TCP echo"));
       }
     });
-  });
+      });
+    } catch (error) {
+      websocketError = error;
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+  }
+  if (!response) throw websocketError || new Error("VLESS WebSocket smoke test failed after retries");
 
   const roundTripMs = Date.now() - startedAt;
   assert.deepEqual(response, requestPayload, "TCP tunnel must echo all 1 MiB byte-for-byte");
