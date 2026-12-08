@@ -251,14 +251,14 @@ async function subscriptionFeed(request: Request, env: Env, token: string): Prom
   if(!/^[A-Za-z0-9_-]{24,160}$/.test(token))return new Response("not found",{status:404});
   try{
     const hash=await sha256(token);
-    const row=await env.DB!.prepare("SELECT id,status,expires_at,quota_bytes,used_bytes FROM subscriptions WHERE token_hash=? LIMIT 1").bind(hash).first<Record<string,unknown>>();
+    const row=await env.DB!.prepare("SELECT id,status,expires_at,quota_bytes,used_bytes,upload_bytes,download_bytes FROM subscriptions WHERE token_hash=? LIMIT 1").bind(hash).first<Record<string,unknown>>();
     if(!row)return new Response("not found",{status:404});
     const active=row.status==="active"&&Date.parse(String(row.expires_at))>Date.now()&&(row.quota_bytes===null||Number(row.used_bytes||0)<Number(row.quota_bytes));
     if(!active)return new Response("subscription inactive",{status:410,headers:{"Cache-Control":"no-store"}});
     const result=await env.DB!.prepare("SELECT config_uri FROM config_profiles WHERE subscription_id=? AND enabled=1 ORDER BY created_at,id LIMIT 8").bind(row.id).all<{config_uri:string}>();
     const uris=(result.results||[]).map(x=>x.config_uri).filter(Boolean);
     if(!uris.length)return new Response("no profiles",{status:404});
-    return new Response(btoa(uris.join("\n")+"\n"),{status:200,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store, no-cache, must-revalidate","Profile-Title":"base64:WkVSWU5Y","Subscription-Userinfo":"upload=0; download="+Number(row.used_bytes||0)+"; total="+(row.quota_bytes===null?"0":Number(row.quota_bytes))+"; expire="+(String(row.expires_at).startsWith("9999")?"0":Math.floor(Date.parse(String(row.expires_at))/1000))}});
+    return new Response(btoa(uris.join("\n")+"\n"),{status:200,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store, no-cache, must-revalidate","Profile-Title":"base64:WkVSWU5Y","Subscription-Userinfo":"upload="+Number(row.upload_bytes||0)+"; download="+Number(row.download_bytes||0)+"; total="+(row.quota_bytes===null?"0":Number(row.quota_bytes))+"; expire="+(String(row.expires_at).startsWith("9999")?"0":Math.floor(Date.parse(String(row.expires_at))/1000))}});
   }catch{return new Response("subscription unavailable",{status:503,headers:{"Cache-Control":"no-store"}});}
 }
 
@@ -269,7 +269,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
   try {
     const tokenHash = await sha256(token);
     const row = await env.DB!.prepare(
-      "SELECT s.id, s.status, s.expires_at, s.quota_bytes, s.used_bytes, s.last_usage_at, s.country_code, s.server_code, s.unlimited_expiry, n.name AS node_name, n.region AS node_region FROM subscriptions s LEFT JOIN nodes n ON n.id = s.node_id WHERE s.token_hash = ? LIMIT 1"
+      "SELECT s.id, s.status, s.expires_at, s.quota_bytes, s.used_bytes, s.upload_bytes, s.download_bytes, s.last_usage_at, s.country_code, s.server_code, s.unlimited_expiry, n.name AS node_name, n.region AS node_region FROM subscriptions s LEFT JOIN nodes n ON n.id = s.node_id WHERE s.token_hash = ? LIMIT 1"
     ).bind(tokenHash).first<Record<string, unknown>>();
     if (!row) return json({ ok: false, error: "NOT_FOUND" }, 404);
     const expiryMs = Date.parse(String(row.expires_at));
@@ -304,6 +304,8 @@ async function subscription(request: Request, env: Env, token: string): Promise<
         seconds_remaining: Number(row.unlimited_expiry || 0) === 1 ? null : Math.max(0, Math.floor((Date.parse(String(row.expires_at)) - Date.now()) / 1000)),
         unlimited_expiry: Number(row.unlimited_expiry || 0) === 1,
         usage_bytes: used,
+        upload_bytes: Number(row.upload_bytes || 0),
+        download_bytes: Number(row.download_bytes || 0),
         quota_bytes: quota,
         remaining_bytes: quota === null ? null : Math.max(0, quota - used),
         usage_percent: quota && quota > 0 ? Math.min(100, Math.round((used / quota) * 10000) / 100) : null,
