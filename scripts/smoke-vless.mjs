@@ -84,7 +84,7 @@ try {
   let routeProbeError = "";
   for (let attempt = 0; attempt < 20; attempt++) {
     try {
-      routeProbe = await fetch(workerBase.replace(/\\/+$/, "") + "/api/v1/connect?probe=" + Date.now() + "-" + attempt, {
+      routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect?probe=" + Date.now() + "-" + attempt, {
         headers: { "cache-control": "no-cache", "pragma": "no-cache" },
         signal: AbortSignal.timeout(10000)
       });
