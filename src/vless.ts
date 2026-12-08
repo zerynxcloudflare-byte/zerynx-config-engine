@@ -4,7 +4,9 @@ import { isAllowedVlessDestination, parseVlessRequest } from "./vless-protocol";
 interface VlessEnv { DB?: D1Database; }
 type UsageState = { subscriptionId: string; quotaBytes: number | null; expiresAt: string };
 
-const RESERVATION_CHUNK_BYTES = 4 * 1024 * 1024;
+const RESERVATION_CHUNK_BYTES = 8 * 1024 * 1024;
+const CLIENT_BUFFER_HIGH_WATER_BYTES = 1024 * 1024;
+const CLIENT_BUFFER_POLL_MS = 8;
 
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -51,14 +53,6 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
   const reserveQuota = async (requested: number): Promise<number> => {
     if (!usage || requested <= 0) return 0;
     if (Date.parse(usage.expiresAt) <= Date.now()) return 0;
-    if (usage.quotaBytes === null) {
-      const now = new Date().toISOString();
-      const row = await env.DB!.prepare(
-        "UPDATE subscriptions SET used_bytes = used_bytes + ?, updated_at = ? WHERE id = ? AND status = 'active' AND expires_at > ? RETURNING used_bytes"
-      ).bind(requested, now, usage.subscriptionId, now).first<Record<string, unknown>>();
-      return row ? requested : 0;
-    }
-
     if (reservedRemaining < requested) {
       const needed = requested - reservedRemaining;
       const target = Math.max(RESERVATION_CHUNK_BYTES, needed);
@@ -77,13 +71,11 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
           "SELECT status, expires_at, quota_bytes, used_bytes FROM subscriptions WHERE id = ? LIMIT 1"
         ).bind(usage.subscriptionId).first<Record<string, unknown>>();
         if (!current || current.status !== "active" || Date.parse(String(current.expires_at)) <= Date.now()) return 0;
-        if (current.quota_bytes === null) return requested;
-
-        const remaining = Math.max(0, Number(current.quota_bytes) - Number(current.used_bytes || 0));
-        if (remaining > 0) {
-          const grant = Math.min(target, remaining);
-          if (await tryReserve(grant)) reservedRemaining += grant;
-        }
+        const remaining = current.quota_bytes === null
+          ? target
+          : Math.max(0, Number(current.quota_bytes) - Number(current.used_bytes || 0));
+        const grant = Math.min(target, remaining);
+        if (grant > 0 && await tryReserve(grant)) reservedRemaining += grant;
         // Even when no additional quota can be reserved, consume any bytes
         // already reserved by this session before rejecting the rest.
       }
@@ -154,6 +146,17 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
     return flushQueue;
   };
 
+  // Pause TCP reads while the client WebSocket has a large outbound queue.
+  // This keeps slow mobile links from turning a fast upstream into unbounded memory growth.
+  const waitForClientCapacity = async (): Promise<boolean> => {
+    while (!closed && server.readyState === WebSocket.OPEN) {
+      const buffered = Number((server as WebSocket & { bufferedAmount?: number }).bufferedAmount || 0);
+      if (buffered < CLIENT_BUFFER_HIGH_WATER_BYTES) return true;
+      await new Promise<void>((resolve) => setTimeout(resolve, CLIENT_BUFFER_POLL_MS));
+    }
+    return false;
+  };
+
   const startDownloadPump = async (): Promise<void> => {
     if (!upstream) return;
     reader = upstream.readable.getReader();
@@ -163,10 +166,20 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
         if (part.done) break;
         if (!part.value?.byteLength || server.readyState !== WebSocket.OPEN) continue;
 
+        if (!await waitForClientCapacity()) break;
         const allowed = await reserveQuota(part.value.byteLength);
         if (allowed > 0) {
-          server.send(part.value.subarray(0, allowed));
-          downloaded += allowed;
+          if (server.readyState !== WebSocket.OPEN) {
+            reservedRemaining += allowed;
+            break;
+          }
+          try {
+            server.send(part.value.subarray(0, allowed));
+            downloaded += allowed;
+          } catch (error) {
+            reservedRemaining += allowed;
+            throw error;
+          }
         }
         if (allowed < part.value.byteLength) {
           stage = "quota_exhausted_download";
