@@ -1,0 +1,5 @@
+name = "zerynx-minimal-probe"
+main = "src/minimal-probe.ts"
+compatibility_date = "2026-12-08"
+workers_dev = true
+minify = true
