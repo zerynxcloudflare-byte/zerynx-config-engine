@@ -102,6 +102,9 @@ jobs:
             printf '%s' "$WORKER_USAGE_INGEST_TOKEN" | npx wrangler secret put USAGE_INGEST_TOKEN --config wrangler.toml
           fi
 
+      - name: Wait for Worker secret propagation
+        run: sleep 8
+
       - name: Smoke test production control plane and D1
         run: |
           node --input-type=module <<'NODE'
