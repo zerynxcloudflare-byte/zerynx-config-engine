@@ -222,12 +222,18 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const vipUnlimited=vipDigest==="a1a90343c964f4c58555d5ea78cf5e863d27e989646af0ce5b797904a2c2e8f9";
   const vipNoExpiry=vipUnlimited||vipDigest==="1f6a138f8629fe94feff829a4f3037c850b0260b2dbc13262816bf37926caf9";
   if(vipCode&&!vipNoExpiry)return json({ok:false,error:"INVALID_VIP_CODE"},400);
-  if(publicRequest){const limited=await enforceRateLimit(request,env,"public-config-create",1,604800);if(limited)return limited;}
   const quotaBytes=vipUnlimited?null:plan.quota,unlimitedExpiry=vipNoExpiry;
   const createdAt=new Date().toISOString();
   const expiresAt=unlimitedExpiry?"9999-12-31T23:59:59.000Z":new Date(Date.now()+7*86400000).toISOString();
   const ownerIp=request.headers.get("CF-Connecting-IP")||"";if(!ownerIp)return json({ok:false,error:"CLIENT_IP_UNAVAILABLE"},503);const ownerIpHash=await sha256("zerynx-owner-ip:"+ownerIp);
   const id=crypto.randomUUID(),userId=crypto.randomUUID();
+  if(publicRequest){
+    try{
+      const lockUntil=new Date(Date.now()+7*86400000).toISOString();
+      const lock=await env.DB!.prepare("INSERT INTO ip_issue_limits (owner_ip_hash,expires_at,subscription_id,created_at) VALUES (?,?,?,?) ON CONFLICT(owner_ip_hash) DO UPDATE SET expires_at=excluded.expires_at,subscription_id=excluded.subscription_id,created_at=excluded.created_at WHERE ip_issue_limits.expires_at <= ?").bind(ownerIpHash,lockUntil,id,createdAt,createdAt).run();
+      if(!Number(lock.meta?.changes||0))return json({ok:false,error:"RATE_LIMITED",retry_after:604800},429,{"retry-after":"604800"});
+    }catch{return json({ok:false,error:"IP_ISSUANCE_LOCK_FAILED"},503);}
+  }
   const token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
   const clientUuid=crypto.randomUUID(),tokenHash=await sha256(token),uuidHash=await sha256(clientUuid.toLowerCase());
   const host=new URL(request.url).hostname,tag=({DE:"Germany",GB:"UK",US:"USA",TR:"Türkiye"} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
@@ -244,7 +250,7 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
     const feedUrl="https://zerynx-vless-prod.pite-harry.workers.dev/api/v1/subscriptions/"+token+"/feed";
     const dashboardUrl="https://zerynxit.github.io/subscription.html?token="+token;
     return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:8,token},201);
-  }catch(error){const m=error instanceof Error?error.message:"";if(m.includes("SERVER_CAPACITY_REACHED")||m.includes("COUNTRY_CAPACITY_REACHED"))return json({ok:false,error:"SERVER_CAPACITY_REACHED"},409);console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE",m);return json({ok:false,error:"SUBSCRIPTION_CREATE_FAILED"},503);}
+  }catch(error){if(publicRequest){try{await env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=? AND subscription_id=?").bind(ownerIpHash,id).run();}catch{}}const m=error instanceof Error?error.message:"";if(m.includes("SERVER_CAPACITY_REACHED")||m.includes("COUNTRY_CAPACITY_REACHED"))return json({ok:false,error:"SERVER_CAPACITY_REACHED"},409);console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE",m);return json({ok:false,error:"SUBSCRIPTION_CREATE_FAILED"},503);}
 }
 
 async function subscriptionFeed(request: Request, env: Env, token: string): Promise<Response> {
@@ -398,6 +404,7 @@ async function deleteAllForIp(request: Request, env: Env): Promise<Response> {
       await env.DB!.batch([
         env.DB!.prepare("DELETE FROM config_profiles WHERE subscription_id IN (SELECT id FROM subscriptions WHERE owner_ip_hash=?)").bind(ownerIpHash),
         env.DB!.prepare("UPDATE subscriptions SET status='revoked',updated_at=? WHERE owner_ip_hash=? AND status!='revoked'").bind(now,ownerIpHash),
+        env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=?").bind(ownerIpHash),
         env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.delete_all_ip',NULL,?)").bind(crypto.randomUUID(),JSON.stringify({count:ids.length,owner_ip_hash_prefix:ownerIpHash.slice(0,12)}))
       ]);
     }
