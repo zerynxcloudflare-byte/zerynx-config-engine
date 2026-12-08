@@ -3,17 +3,3 @@ main = "src/minimal-probe.ts"
 compatibility_date = "2026-12-08"
 workers_dev = true
 minify = true
-
-[observability]
-enabled = true
-head_sampling_rate = 0.1
-
-[vars]
-APP_ENV = "production"
-ALLOWED_ORIGINS = "https://zerynxit.github.io"
-NODE_HOST_ALLOWLIST = ""
-MAX_REQUEST_BODY_BYTES = "16384"
-RADAR_MAX_NODES = "40"
-RADAR_TIMEOUT_MS = "3000"
-
-
