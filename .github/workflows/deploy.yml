@@ -110,6 +110,38 @@ jobs:
           sleep 3
           kill "$TAIL_PID" 2>/dev/null || true
           cat worker-tail.log || true
+          node --input-type=module <<'NODE'
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const from = Date.now() - 10 * 60 * 1000;
+          const response = await fetch('https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/observability/telemetry/query', {
+            method: 'POST',
+            headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+            body: JSON.stringify({
+              queryId: 'zerynx-runtime-diagnostic',
+              timeframe: { from, to: Date.now() },
+              dry: true,
+              parameters: {
+                datasets: ['cloudflare-workers'],
+                view: 'events',
+                limit: 100,
+                filters: [{ key: '$metadata.service', operation: 'eq', type: 'string', value: 'zerynx-config-core' }]
+              }
+            })
+          });
+          const payload = await response.json().catch(() => ({}));
+          const events = payload.result?.events?.events || [];
+          console.log('Cloudflare observability diagnostic status:', response.status, JSON.stringify({
+            errors: payload.errors,
+            events: events.map(event => ({
+              error: event['$metadata']?.error,
+              message: event['$metadata']?.message,
+              url: event['$metadata']?.url,
+              source: event.source,
+              workers: event['$workers']
+            }))
+          }).slice(0, 12000));
+          NODE
 
       - name: Configure optional Worker secrets
         env:
