@@ -320,11 +320,7 @@ async function ingestUsage(request: Request, env: Env): Promise<Response> {
     const inserted = await env.DB!.prepare(
       "INSERT OR IGNORE INTO usage_events (id, subscription_id, node_id, upload_bytes, download_bytes, source_event_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
     ).bind(crypto.randomUUID(), subscriptionId, nodeId, upload, download, eventId, occurredAt).run();
-    if (Number(inserted.meta?.changes || 0) > 0) {
-      await env.DB!.prepare(
-        "UPDATE subscriptions SET used_bytes = MIN(COALESCE(quota_bytes, 9223372036854775807), used_bytes + ?), last_usage_at = ?, updated_at = ? WHERE id = ?"
-      ).bind(upload + download, occurredAt, new Date().toISOString(), subscriptionId).run();
-    }
+    // The D1 insert trigger updates the subscription counter exactly once per event.
     const totals = await env.DB!.prepare(
       "SELECT used_bytes, last_usage_at FROM subscriptions WHERE id = ? LIMIT 1"
     ).bind(subscriptionId).first<{ used_bytes: number; last_usage_at: string | null }>();
