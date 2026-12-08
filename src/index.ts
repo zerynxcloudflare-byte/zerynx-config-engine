@@ -378,14 +378,21 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
       const url = new URL(request.url);
-      if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
+      if (url.pathname.replace(/\\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
         const { handleVlessWebSocket } = await import("./vless");
         return await handleVlessWebSocket(request, env);
       }
-      return await handle(request, env);
+      const response = await handle(request, env);
+      const headers = new Headers(response.headers);
+      for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
+      headers.set("x-content-type-options", "nosniff");
+      headers.set("referrer-policy", "no-referrer");
+      headers.set("x-frame-options", "DENY");
+      headers.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+      return new Response(response.body, { status: response.status, headers });
     } catch (error) {
       console.error("ZERYNX_REQUEST_FAILURE", error instanceof Error ? error.stack : String(error));
-      return json({ ok: false, error: "INTERNAL_ERROR" }, 500);
+      return json({ ok: false, error: "INTERNAL_ERROR" }, 500, corsHeaders(request, env));
     }
   }
 };
