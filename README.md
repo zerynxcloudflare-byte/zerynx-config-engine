@@ -48,7 +48,7 @@ Cloudflare Worker: zerynx-config-engine
         |
         +---- scheduled radar (every 5 minutes)
         |
-        +---- authenticated usage reports <---- node-side telemetry agent
+        +---- authenticated byte accounting <---- future relay session meter
         |
         +---- future Cloudflare-native protocol relay / data plane (not connected yet)
 ```
