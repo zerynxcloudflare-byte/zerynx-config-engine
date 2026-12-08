@@ -51,7 +51,13 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
   const reserveQuota = async (requested: number): Promise<number> => {
     if (!usage || requested <= 0) return 0;
     if (Date.parse(usage.expiresAt) <= Date.now()) return 0;
-    if (usage.quotaBytes === null) return requested;
+    if (usage.quotaBytes === null) {
+      const now = new Date().toISOString();
+      const row = await env.DB!.prepare(
+        "UPDATE subscriptions SET used_bytes = used_bytes + ?, updated_at = ? WHERE id = ? AND status = 'active' AND expires_at > ? RETURNING used_bytes"
+      ).bind(requested, now, usage.subscriptionId, now).first<Record<string, unknown>>();
+      return row ? requested : 0;
+    }
 
     if (reservedRemaining < requested) {
       const needed = requested - reservedRemaining;
