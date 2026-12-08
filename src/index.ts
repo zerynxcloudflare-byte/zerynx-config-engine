@@ -197,7 +197,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
   try {
     const tokenHash = await sha256(token);
     const row = await env.DB!.prepare(
-      "SELECT s.id, s.status, s.expires_at, s.quota_bytes, s.used_bytes, s.last_usage_at, n.name AS node_name FROM subscriptions s LEFT JOIN nodes n ON n.id = s.node_id WHERE s.token_hash = ? LIMIT 1"
+      "SELECT s.id, s.status, s.expires_at, s.quota_bytes, s.used_bytes, s.last_usage_at, n.name AS node_name, n.region AS node_region FROM subscriptions s LEFT JOIN nodes n ON n.id = s.node_id WHERE s.token_hash = ? LIMIT 1"
     ).bind(tokenHash).first<Record<string, unknown>>();
     if (!row) return json({ ok: false, error: "NOT_FOUND" }, 404);
     const expiryMs = Date.parse(String(row.expires_at));
@@ -236,6 +236,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
         usage_percent: quota && quota > 0 ? Math.min(100, Math.round((used / quota) * 10000) / 100) : null,
         last_usage_at: row.last_usage_at,
         node: row.node_name,
+        node_region: row.node_region,
         configs: profiles
       }
     });
