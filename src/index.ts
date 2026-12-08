@@ -376,25 +376,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    console.log("ZERYNX_FETCH_START", request.method, request.url, Boolean(env));
     try {
       const url = new URL(request.url);
       if (request.headers.get("x-zerynx-debug") === "1") console.log("ZERYNX_DEBUG_REQUEST", request.method, url.pathname);
       if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
         return new Response("VLESS data plane isolated for control-plane verification", { status: 503 });
       }
-      const response = await handle(request, env);
-      for (const [key, value] of Object.entries(corsHeaders(request, env))) response.headers.set(key, value);
-      response.headers.set("x-content-type-options", "nosniff");
-      response.headers.set("referrer-policy", "no-referrer");
-      response.headers.set("x-frame-options", "DENY");
-      response.headers.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
-      return response;
+      return await handle(request, env);
     } catch (error) {
       console.error("ZERYNX_REQUEST_FAILURE", error instanceof Error ? error.stack : String(error));
-      const response = json({ ok: false, error: "INTERNAL_ERROR" }, 500);
-      for (const [key, value] of Object.entries(corsHeaders(request, env))) response.headers.set(key, value);
-      return response;
+      return json({ ok: false, error: "INTERNAL_ERROR" }, 500);
     }
   }
 };
