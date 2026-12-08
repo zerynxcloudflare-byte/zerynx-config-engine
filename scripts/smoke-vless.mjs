@@ -105,7 +105,7 @@ try {
         reject(error);
       }
     });
-    ws.addEventListener("error", () => {
+    ws.addEventListener("error", (event) => {
       clearTimeout(timer);
       reject(new Error("WebSocket transport failed: " + (event?.message || "handshake rejected")));
     });
