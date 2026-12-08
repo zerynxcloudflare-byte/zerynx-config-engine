@@ -1,4 +1,4 @@
-name = "zerynx-edge-engine"
+name = "zerynx-config-core"
 main = "src/index.ts"
 compatibility_date = "2026-12-08"
 compatibility_flags = ["nodejs_compat"]

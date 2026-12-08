@@ -238,7 +238,7 @@ async function createSubscription(request: Request, env: Env): Promise<Response>
    env.DB!.prepare("INSERT INTO config_profiles (id,subscription_id,protocol,display_name,config_uri,enabled) VALUES (?,?,'vless-ws-tls',?,?,1)").bind(crypto.randomUUID(),id,"ZERYNX Edge "+planCode,configUri),
    env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.created',?,?)").bind(crypto.randomUUID(),id,JSON.stringify({plan_code:planCode,validity_days:7}))
   ]);
-  return json({ok:true,subscription:{id,plan_code:planCode,quota_bytes:quotaBytes,validity_days:7,expires_at:expiresAt},subscription_url:"https://zerynxit.github.io/subscription.html?token="+token,config_uri:configUri,token},201);
+  return json({ok:true,subscription:{id,plan_code:planCode,plan_name:"Global "+planCode,quota_bytes:quotaBytes,validity_days:7,expires_at:expiresAt},subscription_url:"https://zerynxit.github.io/subscription.html?token="+token,config_uri:configUri,token},201);
  }catch(error){const m=error instanceof Error?error.message:"";if(m.includes("COUNTRY_CAPACITY_REACHED"))return json({ok:false,error:"PLAN_CAPACITY_REACHED"},409);console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE",m);return json({ok:false,error:"SUBSCRIPTION_CREATE_FAILED"},503);}
 }
 
@@ -290,6 +290,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
         node: row.node_name,
         node_region: row.node_region,
         country_code: row.country_code,
+        plan_name: quota === 107374182400 ? "Global 100GB" : quota === 53687091200 ? "Global 50GB" : "Global",
         configs: profiles
       }
     });
