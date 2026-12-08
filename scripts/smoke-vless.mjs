@@ -8,7 +8,7 @@ const workerBase = process.env.WORKER_BASE_URL;
 if (!accountId || !apiToken || !workerBase) throw new Error("Missing Cloudflare smoke-test environment");
 
 const wrangler = await readFile("wrangler.toml", "utf8");
-const databaseId = wrangler.match(/database_id\s*=\s*"([^"]+)"/)?.[1];
+const databaseId = wrangler.match(/database_id\\s*=\\s*"([^"]+)"/)?.[1];
 if (!databaseId || databaseId.startsWith("REPLACE_")) throw new Error("D1 database ID not found in generated wrangler.toml");
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -57,45 +57,53 @@ try {
     [randomUUID(), id, uuidHash]
   );
 
-  const host = "www.google.com";
-  const hostBytes = Buffer.from(host, "utf8");
+  const hostBytes = Buffer.from([45, 79, 112, 203]);
   const uuidBytes = Buffer.from(clientUuid.replaceAll("-", ""), "hex");
-  const requestPayload = Buffer.from("GET /generate_204 HTTP/1.1\\r\\nHost: www.google.com\\r\\nConnection: close\\r\\nUser-Agent: ZERYNX-TCP-Smoke\\r\\n\\r\\n", "utf8");
-  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 0, 80, 2, hostBytes.length, ...hostBytes]);
+  const prefix = "ZERYNX-RAW-TCP-SMOKE-7D4A9C:";
+  const line = Buffer.from(prefix + "x".repeat(4096 - Buffer.byteLength(prefix) - 1) + "\\n", "utf8");
+  const chunks = Array.from({ length: 64 }, () => line);
+  const requestPayload = Buffer.concat(chunks);
+  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 1, ...hostBytes]);
   const frame = Buffer.concat([vlessHeader, chunks[0]]);
-  const routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect");
+
+  const routeProbe = await fetch(workerBase.replace(/\\/+$/, "") + "/api/v1/connect");
   assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade");
-  const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect";
+  const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\\/+$/, "") + "/api/v1/connect";
 
   let startedAt = 0;
-  const responseText = await new Promise((resolve, reject) => {
+  const response = await new Promise((resolve, reject) => {
     const ws = new WebSocket(socketUrl);
     ws.binaryType = "arraybuffer";
     let receivedProtocolHeader = false;
-    let response = Buffer.alloc(0);
+    let received = Buffer.alloc(0);
     const timer = setTimeout(() => {
       try { ws.close(); } catch {}
       reject(new Error("VLESS TCP tunnel timed out"));
-    }, 15000);
+    }, 20000);
 
-    ws.addEventListener("open", () => { startedAt = Date.now(); ws.send(frame); for (const chunk of chunks.slice(1)) ws.send(chunk); });
+    ws.addEventListener("open", () => {
+      startedAt = Date.now();
+      ws.send(frame);
+      for (const chunk of chunks.slice(1)) ws.send(chunk);
+    });
     ws.addEventListener("message", async (event) => {
       try {
         const chunk = event.data instanceof ArrayBuffer
           ? Buffer.from(event.data)
           : Buffer.from(await event.data.arrayBuffer());
+        let payload = chunk;
         if (!receivedProtocolHeader) {
+          assert.ok(chunk.length >= 2, "VLESS response header must contain two bytes");
           assert.equal(chunk[0], 0, "VLESS response version must be zero");
           assert.equal(chunk[1], 0, "VLESS response addon length must be zero");
           receivedProtocolHeader = true;
-          return;
+          payload = chunk.subarray(2);
         }
-        response = Buffer.concat([response, chunk]);
-        const text = response.toString("utf8");
-        if (text.includes("\\r\\n\\r\\n")) {
+        if (payload.length) received = Buffer.concat([received, payload]);
+        if (received.length >= requestPayload.length) {
           clearTimeout(timer);
           try { ws.close(); } catch {}
-          resolve(text);
+          resolve(received);
         }
       } catch (error) {
         clearTimeout(timer);
@@ -108,21 +116,27 @@ try {
       reject(new Error("WebSocket transport failed: " + (event?.message || "handshake rejected")));
     });
     ws.addEventListener("close", () => {
-      if (!receivedProtocolHeader || response.length === 0) {
+      if (!receivedProtocolHeader || received.length < requestPayload.length) {
         clearTimeout(timer);
-        reject(new Error("VLESS tunnel closed before receiving TCP response"));
+        reject(new Error("VLESS tunnel closed before receiving the complete TCP echo"));
       }
     });
   });
 
   const roundTripMs = Date.now() - startedAt;
-  assert.deepEqual(Buffer.from(responseText, "utf8"), requestPayload, "TCP tunnel must echo the complete payload byte-for-byte");
+  assert.deepEqual(response, requestPayload, "TCP tunnel must echo all 256 KiB byte-for-byte");
   await new Promise((resolve) => setTimeout(resolve, 1200));
   const usageRows = await d1("SELECT used_bytes FROM subscriptions WHERE id=? LIMIT 1", [id]);
   const meteredBytes = Number(usageRows[0]?.used_bytes || 0);
   assert.ok(meteredBytes >= requestPayload.length * 2, "upload and download bytes must both be metered into D1");
   const effectiveMbps = (requestPayload.length * 2 * 8) / (roundTripMs * 1000);
-  console.log(JSON.stringify({ test: "VLESS WebSocket/TCP end-to-end", payload_bytes_each_direction: requestPayload.length, round_trip_ms: roundTripMs, measured_transfer_mbps: Number(effectiveMbps.toFixed(3)), d1_metered_bytes: meteredBytes }));
+  console.log(JSON.stringify({
+    test: "VLESS WebSocket/TCP end-to-end",
+    payload_bytes_each_direction: requestPayload.length,
+    round_trip_ms: roundTripMs,
+    measured_transfer_mbps: Number(effectiveMbps.toFixed(3)),
+    d1_metered_bytes: meteredBytes
+  }));
 } finally {
   if (seeded) {
     await d1("DELETE FROM usage_events WHERE subscription_id=?", [id]).catch(() => []);
