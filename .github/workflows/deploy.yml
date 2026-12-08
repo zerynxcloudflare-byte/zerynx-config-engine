@@ -77,6 +77,31 @@ jobs:
           if (!passed) throw new Error('Minimal Worker runtime probe failed after retries');
           NODE
 
+      - name: Verify Worker bindings independently
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const config = readFileSync('wrangler.toml', 'utf8')
+            .replace('name = "zerynx-config-final"', 'name = "zerynx-minimal-probe-bound"')
+            .replace('main = "src/index.ts"', 'main = "src/minimal-probe.ts"');
+          writeFileSync('wrangler.probe.bound.toml', config);
+          NODE
+          npx wrangler deploy --config wrangler.probe.bound.toml
+          node --input-type=module <<'NODE'
+          let passed = false;
+          for (let attempt = 1; attempt <= 8; attempt++) {
+            const response = await fetch('https://zerynx-minimal-probe-bound.pite-harry.workers.dev');
+            const bodyText = await response.text();
+            console.log('Bound Worker probe attempt ' + attempt + ':', response.status, response.headers.get('content-type'), bodyText.slice(0, 400));
+            if (response.status === 200 && bodyText.includes('zerynx-runtime-probe')) { passed = true; break; }
+            await new Promise(resolve => setTimeout(resolve, 2000));
+          }
+          if (!passed) throw new Error('Minimal Worker with app bindings failed');
+          NODE
+
       - name: Smoke test deployed Worker API
         env:
           WORKER_BASE_URL: https://zerynx-config-final.pite-harry.workers.dev
