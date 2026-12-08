@@ -104,6 +104,7 @@ try {
   const feedText = Buffer.from(await feedResponse.text(), "base64").toString("utf8").trim().split(/\r?\n/);
   assert.equal(feedText.length, 8, "client subscription must contain eight VLESS profiles");
   assert.ok(feedText.every(uri => uri.startsWith("vless://")), "every feed line must be a VLESS URI");
+  assert.equal(new Set(feedText).size, 8, "all eight client profiles must have unique transport paths");
   const detailsResponse = await fetch(base + "/api/v1/subscriptions/" + token);
   const details = await detailsResponse.json();
   assert.equal(detailsResponse.status, 200);
