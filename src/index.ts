@@ -156,6 +156,28 @@ async function radar(env: Env): Promise<Response> {
   }
 }
 
+async function capacity(env: Env): Promise<Response> {
+  const db = dbUnavailable(env);
+  if (db) return db;
+  try {
+    const now = new Date().toISOString();
+    const result = await env.DB!.prepare(
+      "SELECT country_code, COUNT(*) AS active_accounts FROM subscriptions WHERE status = 'active' AND expires_at > ? AND (quota_bytes IS NULL OR used_bytes < quota_bytes) GROUP BY country_code"
+    ).bind(now).all<{ country_code: string; active_accounts: number }>();
+    const counts = new Map((result.results || []).map((row) => [row.country_code, Number(row.active_accounts || 0)]));
+    return json({
+      ok: true,
+      checked_at: now,
+      plans: [
+        { country_code: "DE", quota_gb: 100, validity_days: 7, capacity: 25, active_accounts: counts.get("DE") || 0 },
+        { country_code: "GB", quota_gb: 50, validity_days: 7, capacity: 25, active_accounts: counts.get("GB") || 0 }
+      ]
+    });
+  } catch {
+    return json({ ok: false, error: "CAPACITY_QUERY_FAILED" }, 503);
+  }
+}
+
 async function upsertNode(request: Request, env: Env): Promise<Response> {
   if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
   const db = dbUnavailable(env);
@@ -197,7 +219,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
   try {
     const tokenHash = await sha256(token);
     const row = await env.DB!.prepare(
-      "SELECT s.id, s.status, s.expires_at, s.quota_bytes, s.used_bytes, s.last_usage_at, n.name AS node_name, n.region AS node_region FROM subscriptions s LEFT JOIN nodes n ON n.id = s.node_id WHERE s.token_hash = ? LIMIT 1"
+      "SELECT s.id, s.status, s.expires_at, s.quota_bytes, s.used_bytes, s.last_usage_at, s.country_code, n.name AS node_name, n.region AS node_region FROM subscriptions s LEFT JOIN nodes n ON n.id = s.node_id WHERE s.token_hash = ? LIMIT 1"
     ).bind(tokenHash).first<Record<string, unknown>>();
     if (!row) return json({ ok: false, error: "NOT_FOUND" }, 404);
     const expiryMs = Date.parse(String(row.expires_at));
@@ -237,6 +259,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
         last_usage_at: row.last_usage_at,
         node: row.node_name,
         node_region: row.node_region,
+        country_code: row.country_code,
         configs: profiles
       }
     });
@@ -303,7 +326,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return json({ ok: true, app: "ZERYNX Config Engine", version: "0.1.0", status: "worker-online" });
   }
   if (path === "/api/v1/health" && request.method === "GET") return health(env);
-  if (path === "/api/v1/radar" && request.method === "GET") return radar(env);
+  if (path === "/api/v1/radar" && request.method === "GET") return radar(env);\n  if (path === "/api/v1/capacity" && request.method === "GET") return capacity(env);
   if (path === "/api/v1/admin/nodes" && request.method === "POST") return upsertNode(request, env);
   if (path === "/api/v1/usage/report" && request.method === "POST") return ingestUsage(request, env);
   if (path === "/api/v1/configs/create" && request.method === "POST") {
