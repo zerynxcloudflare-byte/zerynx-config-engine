@@ -378,6 +378,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     console.log("ZERYNX_FETCH_START", request.method, url.pathname);
+    if (url.pathname === "/__boot") return new Response("boot-ok", { status: 200 });
     if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
       try {
         const { handleVlessWebSocket } = await import("./vless");

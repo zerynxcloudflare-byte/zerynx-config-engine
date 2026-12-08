@@ -69,7 +69,10 @@ jobs:
           let healthResponse;
           let healthText = '';
           for (let attempt = 1; attempt <= 8; attempt++) {
-            const rootResponse = await fetch(base);
+            const bootResponse = await fetch(base + '/__boot');
+          console.log('Boot probe:', bootResponse.status, await bootResponse.text());
+          assert.equal(bootResponse.status, 200, 'Worker boot probe must return HTTP 200');
+          const rootResponse = await fetch(base);
             await rootResponse.text();
             healthResponse = await fetch(base + '/api/v1/health');
             healthText = await healthResponse.text();
