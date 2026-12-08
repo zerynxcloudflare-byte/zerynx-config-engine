@@ -375,7 +375,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(): Promise<Response> {
-    return new Response("ZERYNX_INDEX_BOOT_OK", { status: 200 });
+  async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      const url = new URL(request.url);
+      if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
+        const { handleVlessWebSocket } = await import("./vless");
+        return await handleVlessWebSocket(request, env);
+      }
+      return await handle(request, env);
+    } catch (error) {
+      console.error("ZERYNX_REQUEST_FAILURE", error instanceof Error ? error.stack : String(error));
+      return json({ ok: false, error: "INTERNAL_ERROR" }, 500);
+    }
   }
 };
