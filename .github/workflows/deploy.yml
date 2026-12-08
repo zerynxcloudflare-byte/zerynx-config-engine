@@ -152,6 +152,22 @@ jobs:
           cat worker-vless-tail.log || true
           exit "$TEST_STATUS"
 
+      - name: VLESS WebSocket raw TCP end-to-end smoke test
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          (timeout 30s npx wrangler tail zerynx-config-engine-prod --format pretty > worker-vless-tail.log 2>&1) &
+          TAIL_PID=$!
+          sleep 3
+          set +e
+          node scripts/smoke-vless.mjs
+          TEST_STATUS=$?
+          sleep 2
+          kill "$TAIL_PID" 2>/dev/null || true
+          cat worker-vless-tail.log || true
+          exit "$TEST_STATUS"
+
       - name: Capture Worker runtime exception details
         if: failure()
         env:
