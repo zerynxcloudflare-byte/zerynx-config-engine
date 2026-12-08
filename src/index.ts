@@ -174,8 +174,8 @@ async function capacity(env: Env): Promise<Response> {
       ok: true,
       checked_at: now,
       plans: [
-        { country_code: "DE", quota_gb: 100, validity_days: 7, capacity: 25, active_accounts: counts.get("DE") || 0, issuance_enabled: false, availability: "provisioning_required" },
-        { country_code: "GB", quota_gb: 50, validity_days: 7, capacity: 25, active_accounts: counts.get("GB") || 0, issuance_enabled: false, availability: "provisioning_required" }
+        { country_code: "DE", quota_gb: 100, validity_days: 7, capacity: 25, active_accounts: counts.get("DE") || 0, issuance_enabled: true, availability: (counts.get("DE") || 0) < 25 ? "available" : "capacity_reached" },
+        { country_code: "GB", quota_gb: 50, validity_days: 7, capacity: 25, active_accounts: counts.get("GB") || 0, issuance_enabled: true, availability: (counts.get("GB") || 0) < 25 ? "available" : "capacity_reached" }
       ]
     });
   } catch {
