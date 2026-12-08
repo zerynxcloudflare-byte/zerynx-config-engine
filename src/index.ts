@@ -380,8 +380,7 @@ export default {
       const url = new URL(request.url);
       if (request.headers.get("x-zerynx-debug") === "1") console.log("ZERYNX_DEBUG_REQUEST", request.method, url.pathname);
       if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
-        const { handleVlessWebSocket } = await import("./vless");
-        return await handleVlessWebSocket(request, env);
+        return new Response("VLESS data plane is isolated for runtime verification", { status: 503 });
       }
       const response = await handle(request, env);
       const headers = new Headers(response.headers);
