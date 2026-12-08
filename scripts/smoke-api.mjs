@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+
+const base = process.env.WORKER_BASE_URL;
+const adminToken = process.env.WORKER_ADMIN_API_TOKEN;
+const accountId = process.env.CF_ACCOUNT_ID;
+const apiToken = process.env.CF_API_TOKEN;
+if (!base || !adminToken || !accountId || !apiToken) throw new Error("Missing API smoke-test environment");
+
+const wrangler = await readFile("wrangler.toml", "utf8");
+const databaseId = wrangler.match(/database_id\\s*=\\s*"([^"]+)"/)?.[1];
+if (!databaseId || databaseId.startsWith("REPLACE_")) throw new Error("D1 database ID missing");
+
+async function d1(sql, params = []) {
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`, {
+    method: "POST",
+    headers: { authorization: "Bearer " + apiToken, "content-type": "application/json" },
+    body: JSON.stringify({ sql, params: params.map(String) })
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.success || payload.result?.[0]?.success === false) {
+    throw new Error("D1 cleanup/query failed: " + JSON.stringify(payload.errors || payload.result?.[0]?.error || response.status));
+  }
+  return payload.result?.[0]?.results || [];
+}
+
+let subscriptionId = "";
+try {
+  const response = await fetch(base + "/api/v1/admin/subscriptions", {
+    method: "POST",
+    headers: { authorization: "Bearer " + adminToken, "content-type": "application/json" },
+    body: JSON.stringify({ plan_code: "100GB" })
+  });
+  const created = await response.json();
+  assert.equal(response.status, 201, "subscription creation must return 201: " + JSON.stringify(created));
+  assert.equal(created.ok, true);
+  assert.equal(created.subscription.quota_bytes, 107374182400);
+  assert.equal(created.subscription.validity_days, 7);
+  assert.match(created.subscription_url, /^https:\\/\\/zerynxit\\.github\\.io\\/subscription\\.html\\?token=/);
+  assert.match(created.config_uri, /^vless:\\/\\//);
+  assert.ok(created.token);
+  const workerHost = new URL(base).hostname;
+  assert.ok(created.config_uri.includes("@" + workerHost + ":443"), "VLESS URI must target the deployed Worker host");
+
+  const tokenHash = createHash("sha256").update(created.token).digest("hex");
+  const rows = await d1("SELECT id FROM subscriptions WHERE token_hash=? LIMIT 1", [tokenHash]);
+  assert.equal(rows.length, 1);
+  subscriptionId = String(rows[0].id);
+
+  const token = new URL(created.subscription_url).searchParams.get("token");
+  assert.equal(token, created.token);
+  const detailsResponse = await fetch(base + "/api/v1/subscriptions/" + token);
+  const details = await detailsResponse.json();
+  assert.equal(detailsResponse.status, 200);
+  assert.equal(details.ok, true);
+  assert.equal(details.subscription.status, "active");
+  assert.equal(details.subscription.access_enabled, true);
+  assert.equal(details.subscription.quota_bytes, 107374182400);
+  assert.ok(details.subscription.seconds_remaining > 6 * 86400);
+  assert.equal(details.subscription.configs.length, 1);
+  assert.equal(details.subscription.configs[0].uri, created.config_uri);
+  console.log("Subscription creation, seven-day expiry, quota, generated VLESS URI and subscription-link lookup passed.");
+} finally {
+  if (subscriptionId) {
+    await d1("DELETE FROM usage_events WHERE subscription_id=?", [subscriptionId]);
+    await d1("DELETE FROM config_profiles WHERE subscription_id=?", [subscriptionId]);
+    await d1("DELETE FROM client_credentials WHERE subscription_id=?", [subscriptionId]);
+    await d1("DELETE FROM audit_events WHERE subject_id=?", [subscriptionId]);
+    await d1("DELETE FROM subscriptions WHERE id=?", [subscriptionId]);
+  }
+}
