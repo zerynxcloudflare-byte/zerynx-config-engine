@@ -54,7 +54,8 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
     if (usage.quotaBytes === null) return requested;
 
     if (reservedRemaining < requested) {
-      const target = Math.max(RESERVATION_CHUNK_BYTES, requested);
+      const needed = requested - reservedRemaining;
+      const target = Math.max(RESERVATION_CHUNK_BYTES, needed);
       const tryReserve = async (amount: number): Promise<boolean> => {
         const now = new Date().toISOString();
         const row = await env.DB!.prepare(
@@ -73,10 +74,12 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
         if (current.quota_bytes === null) return requested;
 
         const remaining = Math.max(0, Number(current.quota_bytes) - Number(current.used_bytes || 0));
-        if (remaining <= 0) return 0;
-        const grant = Math.min(target, remaining);
-        if (!(await tryReserve(grant))) return 0;
-        reservedRemaining += grant;
+        if (remaining > 0) {
+          const grant = Math.min(target, remaining);
+          if (await tryReserve(grant)) reservedRemaining += grant;
+        }
+        // Even when no additional quota can be reserved, consume any bytes
+        // already reserved by this session before rejecting the rest.
       }
     }
 
