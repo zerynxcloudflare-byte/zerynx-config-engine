@@ -119,7 +119,7 @@ jobs:
           (timeout 12s npx wrangler tail zerynx-minimal-probe-bound --format pretty > worker-tail.log 2>&1) &
           TAIL_PID=$!
           sleep 3
-          curl -sS "${WORKER_BASE_URL}/api/v1/health" >/dev/null || true
+          node scripts/smoke-vless.mjs || true
           sleep 2
           kill "$TAIL_PID" 2>/dev/null || true
           cat worker-tail.log || true

@@ -11,7 +11,7 @@ export async function handleVlessWebSocket(request:Request,env:VlessEnv):Promise
  let upstream:ReturnType<typeof connect>|undefined;let writer:WritableStreamDefaultWriter<Uint8Array>|undefined;let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
  let usage:UsageState|undefined;let initialized=false;let closed=false;let uploaded=0;let downloaded=0;let committedUpload=0;let committedDownload=0;
  let writeQueue:Promise<void>=Promise.resolve();let flushQueue:Promise<void>=Promise.resolve();
- const shutdown=async(code=1000,reason="closed"):Promise<void>=>{if(closed)return;closed=true;try{await upstream?.close();}catch{}try{if(server.readyState===WebSocket.OPEN||server.readyState===WebSocket.CONNECTING)server.close(code,reason.slice(0,100));}catch{}};
+ const shutdown=async(code=1000,reason="closed"):Promise<void>=>{if(closed)return;closed=true;try{await upstream?.close();}catch{}try{if(server.readyState===WebSocket.OPEN||server.readyState===WebSocket.CONNECTING||server.readyState===WebSocket.CLOSING)server.close(code,reason.slice(0,100));}catch{}};
  const flushUsage=(force=false):Promise<void>=>{
   const run=async():Promise<void>=>{if(!usage||closed)return;const up=uploaded-committedUpload;const down=downloaded-committedDownload;if(up+down<=0||(!force&&up+down<262144))return;
    try{await env.DB!.prepare("INSERT OR IGNORE INTO usage_events (id, subscription_id, upload_bytes, download_bytes, source_event_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(),usage.subscriptionId,up,down,crypto.randomUUID(),new Date().toISOString()).run();
