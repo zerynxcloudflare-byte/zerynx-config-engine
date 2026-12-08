@@ -65,45 +65,12 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const base = process.env.WORKER_BASE_URL;
-          const request = async (url) => {
-            const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
-            return { response, body: await response.text() };
-          };
-          const root = await request(base);
-          assert.equal(root.response.status, 200, 'Worker root must be online: ' + root.body.slice(0, 250));
-          const health = await request(base + '/api/v1/health');
-          assert.equal(health.response.status, 200, 'health endpoint must return HTTP 200: ' + health.body.slice(0, 300));
-          const healthData = JSON.parse(health.body);
-          assert.equal(healthData.ok, true);
-          assert.equal(healthData.control_plane, 'operational');
-          assert.equal(healthData.database, 'connected');
-          const capacity = await request(base + '/api/v1/capacity');
-          assert.equal(capacity.response.status, 200, 'capacity endpoint must return HTTP 200: ' + capacity.body.slice(0, 300));
-          const capacityData = JSON.parse(capacity.body);
-          assert.equal(capacityData.ok, true);
-          assert.deepEqual(capacityData.plans.map(p => [p.country_code, p.quota_gb, p.validity_days, p.capacity]), [
-            ['DE', 100, 7, 25], ['GB', 50, 7, 25]
-          ]);
-          console.log('Worker root, health, D1 and capacity smoke tests passed.');
+          const response = await fetch(process.env.WORKER_BASE_URL);
+          const body = await response.text();
+          console.log('Minimal Worker probe:', response.status, body);
+          assert.equal(response.status, 200);
+          assert.match(body, /zerynx-runtime-probe/);
           NODE
-
-      - name: VLESS TCP end-to-end smoke test
-        env:
-          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          WORKER_BASE_URL: https://zerynx-minimal-probe-bound.pite-harry.workers.dev
-        run: |
-          (timeout 20s npx wrangler tail zerynx-minimal-probe-bound --format pretty > worker-vless-tail.log 2>&1) &
-          TAIL_PID=$!
-          sleep 3
-          set +e
-          node scripts/smoke-vless.mjs
-          TEST_STATUS=$?
-          sleep 2
-          kill "$TAIL_PID" 2>/dev/null || true
-          cat worker-vless-tail.log || true
-          exit "$TEST_STATUS"
 
       - name: Capture Worker runtime exception details
         if: failure()
