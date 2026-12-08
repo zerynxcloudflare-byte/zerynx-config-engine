@@ -238,7 +238,9 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const clientUuid=crypto.randomUUID(),tokenHash=await sha256(token),uuidHash=await sha256(clientUuid.toLowerCase());
   const host=new URL(request.url).hostname,tag=({DE:"Germany",GB:"UK",US:"USA",TR:"Türkiye"} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
   const configUris=Array.from({length:8},(_,i)=>"vless://"+clientUuid+"@"+host+":443?encryption=none&security=tls&sni="+encodeURIComponent(host)+"&type=ws&host="+encodeURIComponent(host)+"&path="+encodeURIComponent("/api/v1/connect?profile="+(i+1))+"#ZERYNX-"+tag+"-"+String(i+1).padStart(2,"0"));
-  const countryCode=serverCode,planCode=plan.quotaGb+"GB";
+  // country_code is a legacy column constrained by the original schema to DE/GB.
+  // server_code is the authoritative field for all four current plans.
+  const countryCode=serverCode==="DE"?"DE":"GB",planCode=plan.quotaGb+"GB";
   try{
     const statements=[
       env.DB!.prepare("INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code,server_code,unlimited_expiry,created_at,owner_ip_hash) VALUES (?,?,?,'active',?,?,0,?,?,?,?,?)").bind(id,userId,tokenHash,expiresAt,quotaBytes,countryCode,serverCode,unlimitedExpiry?1:0,createdAt,ownerIpHash),
@@ -250,7 +252,26 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
     const feedUrl="https://zerynx-vless-prod.pite-harry.workers.dev/api/v1/subscriptions/"+token+"/feed";
     const dashboardUrl="https://zerynxit.github.io/subscription.html?token="+token;
     return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:8,token},201);
-  }catch(error){if(publicRequest){try{await env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=? AND subscription_id=?").bind(ownerIpHash,id).run();}catch{}}const m=error instanceof Error?error.message:"";if(m.includes("SERVER_CAPACITY_REACHED")||m.includes("COUNTRY_CAPACITY_REACHED"))return json({ok:false,error:"SERVER_CAPACITY_REACHED"},409);console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE",m);return json({ok:false,error:"SUBSCRIPTION_CREATE_FAILED"},503);}
+  }catch(error){
+    if(publicRequest){
+      try{await env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=? AND subscription_id=?").bind(ownerIpHash,id).run();}
+      catch(cleanupError){console.error("ZERYNX_ISSUANCE_LOCK_CLEANUP_FAILURE",cleanupError instanceof Error?cleanupError.message:String(cleanupError));}
+    }
+    const message=error instanceof Error?error.message:String(error);
+    const diagnosticId=request.headers.get("cf-ray")||crypto.randomUUID();
+    if(message.includes("SERVER_CAPACITY_REACHED")||message.includes("COUNTRY_CAPACITY_REACHED"))
+      return json({ok:false,error:"SERVER_CAPACITY_REACHED",diagnostic_id:diagnosticId},409);
+    const errorCode=message.includes("CHECK constraint failed")?"SUBSCRIPTION_DATA_CONSTRAINT_FAILED"
+      :message.includes("no such table")?"SUBSCRIPTION_SCHEMA_MISSING"
+      :message.includes("FOREIGN KEY constraint failed")?"SUBSCRIPTION_RELATION_FAILED"
+      :"SUBSCRIPTION_CREATE_FAILED";
+    console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE",JSON.stringify({
+      diagnostic_id:diagnosticId,stage:"subscription_batch",server_code:serverCode,
+      error_code:errorCode,error_name:error instanceof Error?error.name:"UnknownError",
+      error_message:message.slice(0,500),stack:error instanceof Error?error.stack:undefined
+    }));
+    return json({ok:false,error:errorCode,stage:"subscription_persist",diagnostic_id:diagnosticId},503);
+  }
 }
 
 async function subscriptionFeed(request: Request, env: Env, token: string): Promise<Response> {
