@@ -115,4 +115,4 @@ The current repository is a hardened control-plane foundation. It is not yet a p
 
 ## Runtime verification
 
-Production deployment is gated by independent Worker startup, D1 binding, subscription lifecycle, and VLESS WebSocket/TCP echo checks. A configuration is considered usable only after the deployed Worker completes the end-to-end tunnel test and confirms byte accounting.
+Production deployment is gated by independent Worker startup, D1 binding, subscription lifecycle, and VLESS WebSocket/TCP echo checks. A configuration is considered usable only after the deployed Worker completes the end-to-end tunnel test and confirms byte accounting. Runtime isolation is used to separate startup failures from data-plane failures.
