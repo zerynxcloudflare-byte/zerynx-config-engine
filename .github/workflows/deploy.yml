@@ -107,15 +107,24 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           const base = process.env.WORKER_BASE_URL;
-          const request = async (url) => {
-            const response = await fetch(url, { headers: { "x-zerynx-debug": "1" }, signal: AbortSignal.timeout(10000) });
-            return { response, body: await response.text() };
+          const requestJson = async (url, label) => {
+            let last = 'no response';
+            for (let attempt = 0; attempt < 20; attempt++) {
+              try {
+                const response = await fetch(url, { headers: { "x-zerynx-debug": "1", "cache-control": "no-cache" }, signal: AbortSignal.timeout(10000) });
+                const body = await response.text();
+                const type = response.headers.get('content-type') || '';
+                if (response.ok && type.includes('application/json')) return { response, body, data: JSON.parse(body) };
+                last = label + ': HTTP ' + response.status + ' (' + type + ') ' + body.slice(0, 180);
+              } catch (error) { last = label + ': ' + String(error); }
+              await new Promise(resolve => setTimeout(resolve, 1000));
+            }
+            throw new Error('Worker deployment did not become JSON-ready within 20 seconds: ' + last);
           };
-          const root = await request(base);
-          assert.equal(root.response.status, 200, 'Worker root: ' + root.body.slice(0, 250));
-          const health = await request(base + '/api/v1/health');
-          assert.equal(health.response.status, 200, 'health endpoint: ' + health.body.slice(0, 300));
-          const healthData = JSON.parse(health.body);
+          const root = await requestJson(base, 'Worker root');
+          assert.equal(root.data.ok, true, 'Worker root payload');
+          const health = await requestJson(base + '/api/v1/health', 'health endpoint');
+          const healthData = health.data;
           assert.equal(healthData.ok, true);
           assert.equal(healthData.control_plane, 'operational');
           assert.equal(healthData.database, 'connected');
@@ -148,7 +157,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
         run: |
-          (timeout 20s npx wrangler tail zerynx-config-engine-prod --format pretty > worker-tail.log 2>&1) &
+          (timeout 20s npx wrangler tail zerynx-clean-probe-2026 --format pretty > worker-tail.log 2>&1) &
           TAIL_PID=$!
           sleep 4
           node --input-type=module <<'NODE' || true
