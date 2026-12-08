@@ -37,6 +37,27 @@ test("quota metering can reach the exact limit when all 25 country slots are occ
   assert.equal(activeCapacity, 24);
 });
 
+test("atomic quota reservations prevent concurrent sessions from exceeding the shared plan", () => {
+  const id = "gb-concurrent-reservation";
+  const created = new Date().toISOString();
+  const expires = new Date(Date.parse(created) + 7 * 86400000).toISOString();
+  const planQuota = 50 * 1024 ** 3;
+  db.prepare(
+    "INSERT INTO subscriptions (id,user_id,token_hash,country_code,status,expires_at,quota_bytes,created_at) VALUES (?,? ,?,'GB','active',?,?,?)"
+  ).run(id, "user-" + id, "token-" + id, expires, planQuota, created);
+
+  const reservation = 30 * 1024 ** 3;
+  const now = new Date().toISOString();
+  const reserve = () => db.prepare(
+    "UPDATE subscriptions SET used_bytes = used_bytes + ?, updated_at = ? WHERE id = ? AND status = 'active' AND expires_at > ? AND used_bytes + ? <= quota_bytes RETURNING used_bytes"
+  ).get(reservation, now, id, now, reservation);
+
+  const outcomes = [reserve(), reserve()];
+  assert.equal(outcomes.filter(Boolean).length, 1, "only one concurrent 30GB reservation may fit in a 50GB plan");
+  assert.equal(Number(db.prepare("SELECT used_bytes FROM subscriptions WHERE id = ?").get(id).used_bytes), reservation);
+  db.prepare("DELETE FROM subscriptions WHERE id = ?").run(id);
+});
+
 test("usage-event triggers add and remove exact bytes once", () => {
   const before = Number(db.prepare("SELECT used_bytes FROM subscriptions WHERE id='de-1'").get().used_bytes);
   db.prepare(
