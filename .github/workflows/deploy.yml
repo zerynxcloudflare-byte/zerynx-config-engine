@@ -61,7 +61,7 @@ jobs:
 
       - name: Smoke test deployed Worker API
         env:
-          WORKER_BASE_URL: https://zerynx-config-binding-probe.pite-harry.workers.dev
+          WORKER_BASE_URL: https://zerynx-minimal-probe-bound.pite-harry.workers.dev
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -81,9 +81,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          WORKER_BASE_URL: https://zerynx-config-binding-probe.pite-harry.workers.dev
+          WORKER_BASE_URL: https://zerynx-minimal-probe-bound.pite-harry.workers.dev
         run: |
-          (timeout 20s npx wrangler tail zerynx-config-binding-probe --format json > worker-tail.log 2>&1) &
+          (timeout 20s npx wrangler tail zerynx-minimal-probe-bound --format json > worker-tail.log 2>&1) &
           TAIL_PID=$!
           sleep 5
           node --input-type=module <<'NODE' || true
