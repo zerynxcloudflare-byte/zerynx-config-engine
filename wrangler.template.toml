@@ -1,16 +1,12 @@
 name = "zerynx-config-engine-prod"
 main = "src/index.ts"
 compatibility_date = "2026-12-08"
-compatibility_flags = ["legacy_module_registry"]
 workers_dev = true
 minify = true
 
 [observability]
 enabled = true
-
-[observability.logs]
-invocation_logs = true
-head_sampling_rate = 1
+head_sampling_rate = 0.1
 
 [vars]
 APP_ENV = "production"
