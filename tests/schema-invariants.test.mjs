@@ -41,7 +41,7 @@ test("country plans enforce 100 GB Germany and 50 GB UK", () => {
   const expires = new Date(Date.parse(created) + 7 * 24 * 60 * 60 * 1000).toISOString();
   assert.throws(() => {
     db.prepare(
-      "INSERT INTO subscriptions (id, user_id, token_hash, country_code, status, expires_at, quota_bytes, created_at) VALUES (?, ?, ?, 'DE', 'active', ?, ?, ?)"
+      "INSERT INTO subscriptions (id, user_id, token_hash, country_code, status, expires_at, quota_bytes, created_at) VALUES (?, ?, ?, 'DE', 'expired', ?, ?, ?)"
     ).run("bad-quota", "test-user", "hash-bad-quota", expires, wrongGermanyQuota, created);
   }, /COUNTRY_QUOTA_MISMATCH/);
 });
@@ -51,7 +51,7 @@ test("subscriptions must expire after seven days", () => {
   const expires = new Date(Date.parse(created) + 8 * 24 * 60 * 60 * 1000).toISOString();
   assert.throws(() => {
     db.prepare(
-      "INSERT INTO subscriptions (id, user_id, token_hash, country_code, status, expires_at, quota_bytes, created_at) VALUES (?, ?, ?, 'GB', 'active', ?, ?, ?)"
+      "INSERT INTO subscriptions (id, user_id, token_hash, country_code, status, expires_at, quota_bytes, created_at) VALUES (?, ?, ?, 'GB', 'expired', ?, ?, ?)"
     ).run("bad-expiry", "test-user", "hash-bad-expiry", expires, quota.GB, created);
   }, /SUBSCRIPTION_MUST_EXPIRE_IN_SEVEN_DAYS/);
 });
