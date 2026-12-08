@@ -135,8 +135,8 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
       try {
         const occurredAt = new Date().toISOString();
         await env.DB!.prepare(
-          "UPDATE subscriptions SET last_usage_at = ?, updated_at = ? WHERE id = ?"
-        ).bind(occurredAt, occurredAt, usage.subscriptionId).run();
+          "UPDATE subscriptions SET upload_bytes = upload_bytes + ?, download_bytes = download_bytes + ?, last_usage_at = ?, updated_at = ? WHERE id = ?"
+        ).bind(pendingUpload, pendingDownload, occurredAt, occurredAt, usage.subscriptionId).run();
         committedUpload = uploaded;
         committedDownload = downloaded;
 
