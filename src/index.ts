@@ -378,7 +378,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
       const url = new URL(request.url);
-      if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
+      const normalizedPath = url.pathname.replace(/\/+$/, "") || "/";
+      if (normalizedPath === "/api/v1/connect") {
+        console.log("ZERYNX_CONNECT_DISPATCH", JSON.stringify({ method: request.method, path: normalizedPath, upgrade: request.headers.get("Upgrade") }));
+      }
+      if (normalizedPath === "/api/v1/connect" && request.method === "GET") {
         const { handleVlessWebSocket } = await import("./vless");
         return await handleVlessWebSocket(request, env);
       }
