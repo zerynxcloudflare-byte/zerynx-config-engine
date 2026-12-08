@@ -66,8 +66,18 @@ try {
   const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 2, hostBytes.length, ...hostBytes]);
   const frame = Buffer.concat([vlessHeader, chunks[0]]);
 
-  const routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect");
-  assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade");
+  let routeProbe;
+  let routeProbeBody = "";
+  for (let attempt = 0; attempt < 15; attempt++) {
+    routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect?probe=" + Date.now() + "-" + attempt, {
+      headers: { "cache-control": "no-cache", "pragma": "no-cache" },
+      signal: AbortSignal.timeout(8000)
+    });
+    routeProbeBody = await routeProbe.text();
+    if (routeProbe.status === 426) break;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade; got " + routeProbe.status + " " + routeProbeBody.slice(0, 200));
   const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect";
 
   let startedAt = 0;
