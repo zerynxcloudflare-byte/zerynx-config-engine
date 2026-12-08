@@ -364,7 +364,6 @@ async function handle(request: Request, env: Env): Promise<Response> {
     if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
     return createSubscription(request, env);
   }
-  if (path === "/api/v1/connect" && request.method === "GET") return handleVlessWebSocket(request, env);
   if (path === "/api/v1/usage/report" && request.method === "POST") return ingestUsage(request, env);
   if (path === "/api/v1/configs/create" && request.method === "POST") {
     const limited = await enforceRateLimit(request, env, "public-config-create", 1, 604800);
@@ -378,6 +377,15 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
+      try {
+        return await handleVlessWebSocket(request, env);
+      } catch (error) {
+        console.error("ZERYNX_VLESS_HANDSHAKE_FAILURE", error instanceof Error ? error.stack : String(error));
+        return new Response("VLESS handshake failed", { status: 500 });
+      }
+    }
     try {
       const response = await handle(request, env);
       const headers = new Headers(response.headers);
@@ -386,14 +394,10 @@ export default {
       headers.set("referrer-policy", "no-referrer");
       headers.set("x-frame-options", "DENY");
       headers.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
-      if (response.status === 101) {
-        const websocket = (response as Response & { webSocket?: WebSocket }).webSocket;
-        if (websocket) return new Response(null, { status: 101, webSocket: websocket, headers });
-      }
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     } catch (error) {
       const incident = crypto.randomUUID();
-      console.error("ZERYNX_REQUEST_FAILURE", { incident, message: error instanceof Error ? error.message : "unknown" });
+      console.error("ZERYNX_REQUEST_FAILURE", { incident, message: error instanceof Error ? error.stack : "unknown" });
       return json({ ok: false, error: "INTERNAL_ERROR", incident }, 500, corsHeaders(request, env));
     }
   },
