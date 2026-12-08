@@ -47,7 +47,6 @@ jobs:
         run: node scripts/clear-obsolete-schedules.mjs
 
       - name: Apply D1 migrations
-        if: false
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
@@ -60,7 +59,6 @@ jobs:
         run: npx wrangler deploy --config wrangler.toml
 
       - name: Configure optional Worker secrets
-        if: false
         env:
           WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
           WORKER_USAGE_INGEST_TOKEN: ${{ secrets.WORKER_USAGE_INGEST_TOKEN }}
@@ -74,17 +72,33 @@ jobs:
             printf '%s' "$WORKER_USAGE_INGEST_TOKEN" | npx wrangler secret put USAGE_INGEST_TOKEN --config wrangler.toml
           fi
 
-      - name: Smoke test isolated Worker runtime bindings
+      - name: Smoke test production control plane and D1
         env:
-          WORKER_BASE_URL: https://zerynx-config-binding-probe.pite-harry.workers.dev
+          WORKER_BASE_URL: https://zerynx-vless-prod.pite-harry.workers.dev
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const response = await fetch(process.env.WORKER_BASE_URL, { signal: AbortSignal.timeout(10000) });
-          const body = await response.text();
-          console.log('Minimal Worker probe:', response.status, body);
-          assert.equal(response.status, 200);
-          assert.equal(body, 'ZERYNX_MINIMAL_WORKER_OK');
+          const base = process.env.WORKER_BASE_URL;
+          const request = async (url) => {
+            const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+            return { response, body: await response.text() };
+          };
+          const root = await request(base);
+          assert.equal(root.response.status, 200, 'Worker root must be online: ' + root.body.slice(0, 250));
+          const health = await request(base + '/api/v1/health');
+          assert.equal(health.response.status, 200, 'health endpoint: ' + health.body.slice(0, 300));
+          const healthData = JSON.parse(health.body);
+          assert.equal(healthData.ok, true);
+          assert.equal(healthData.control_plane, 'operational');
+          assert.equal(healthData.database, 'connected');
+          const capacity = await request(base + '/api/v1/capacity');
+          assert.equal(capacity.response.status, 200, 'capacity endpoint: ' + capacity.body.slice(0, 300));
+          const capacityData = JSON.parse(capacity.body);
+          assert.equal(capacityData.ok, true);
+          assert.deepEqual(capacityData.plans.map(p => [p.country_code, p.quota_gb, p.validity_days, p.capacity]), [
+            ['DE', 100, 7, 25], ['GB', 50, 7, 25]
+          ]);
+          console.log('Production Worker root, D1 health and capacity checks passed.');
           NODE
 
       - name: Capture Worker runtime exception details
