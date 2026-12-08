@@ -134,18 +134,15 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
 
       try {
         const occurredAt = new Date().toISOString();
-        await env.DB!.prepare(
-          "UPDATE subscriptions SET upload_bytes = upload_bytes + ?, download_bytes = download_bytes + ?, last_usage_at = ?, updated_at = ? WHERE id = ?"
-        ).bind(pendingUpload, pendingDownload, occurredAt, occurredAt, usage.subscriptionId).run();
+        const committed = await env.DB!.prepare(
+          "UPDATE subscriptions SET upload_bytes = upload_bytes + ?, download_bytes = download_bytes + ?, last_usage_at = ?, updated_at = ? WHERE id = ? AND status = 'active' AND expires_at > ?"
+        ).bind(pendingUpload, pendingDownload, occurredAt, occurredAt, usage.subscriptionId, occurredAt).run();
+        if (!Number(committed.meta?.changes || 0)) {
+          await shutdown(4003, "subscription expired or revoked");
+          return;
+        }
         committedUpload = uploaded;
         committedDownload = downloaded;
-
-        const latest = await env.DB!.prepare(
-          "SELECT status, expires_at FROM subscriptions WHERE id = ? LIMIT 1"
-        ).bind(usage.subscriptionId).first<Record<string, unknown>>();
-        if (!latest || latest.status !== "active" || Date.parse(String(latest.expires_at)) <= Date.now()) {
-          await shutdown(4003, "subscription expired");
-        }
       } catch (error) {
         console.error("ZERYNX_USAGE_METER_FAILURE", error instanceof Error ? error.message : "unknown");
         await shutdown(1011, "usage meter unavailable");
