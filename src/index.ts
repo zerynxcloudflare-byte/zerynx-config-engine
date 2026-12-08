@@ -238,7 +238,7 @@ async function createSubscription(request: Request, env: Env): Promise<Response>
     await env.DB!.batch(statements);
     const feedUrl="https://zerynx-vless-prod.pite-harry.workers.dev/api/v1/subscriptions/"+token+"/feed";
     const dashboardUrl="https://zerynxit.github.io/subscription.html?token="+token;
-    return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:8},201);
+    return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:8,token},201);
   }catch(error){const m=error instanceof Error?error.message:"";if(m.includes("SERVER_CAPACITY_REACHED")||m.includes("COUNTRY_CAPACITY_REACHED"))return json({ok:false,error:"SERVER_CAPACITY_REACHED"},409);console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE",m);return json({ok:false,error:"SUBSCRIPTION_CREATE_FAILED"},503);}
 }
 
