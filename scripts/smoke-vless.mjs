@@ -30,17 +30,22 @@ async function d1(sql, params = []) {
 
 const id = randomUUID();
 const quotaTestId = randomUUID();
+const expiredTestId = randomUUID();
 const userId = randomUUID();
 const quotaTestUserId = randomUUID();
+const expiredTestUserId = randomUUID();
 const tokenHash = hash(randomUUID() + randomUUID());
 const clientUuid = randomUUID();
 const quotaTestUuid = randomUUID();
+const expiredTestUuid = randomUUID();
 const uuidHash = hash(clientUuid.toLowerCase());
 const quotaTestUuidHash = hash(quotaTestUuid.toLowerCase());
+const expiredTestUuidHash = hash(expiredTestUuid.toLowerCase());
 const now = new Date();
 const expiresAt = new Date(now.getTime() + 7 * 86400000).toISOString();
 let seeded = false;
 let quotaTestSeeded = false;
+let expiredTestSeeded = false;
 
 try {
   const capacityRows = await d1(
@@ -212,6 +217,42 @@ try {
   const quotaUsageRows = await d1("SELECT used_bytes FROM subscriptions WHERE id=? LIMIT 1", [quotaTestId]);
   assert.equal(Number(quotaUsageRows[0]?.used_bytes || 0), quotaBytes, "D1 usage must stop exactly at the subscription quota");
   console.log("VLESS aggregate quota boundary test passed: 512 upload bytes + 256 download bytes = 768 remaining bytes.");
+
+  await d1(
+    "INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,0,?)",
+    [expiredTestId, expiredTestUserId, hash(randomUUID()), new Date(Date.now() - 60000).toISOString(), quota, bucket]
+  );
+  expiredTestSeeded = true;
+  await d1(
+    "INSERT INTO client_credentials (id,subscription_id,uuid_hash) VALUES (?,?,?)",
+    [randomUUID(), expiredTestId, expiredTestUuidHash]
+  );
+  const expiredUuidBytes = Buffer.from(expiredTestUuid.replaceAll("-", ""), "hex");
+  const expiredHeader = Buffer.from([0, ...expiredUuidBytes, 0, 1, 16, 146, 2, hostBytes.length, ...hostBytes]);
+  const expiredCloseCode = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(socketUrl);
+    const timer = setTimeout(() => {
+      try { ws.close(); } catch {}
+      reject(new Error("Expired-subscription rejection timed out"));
+    }, 10000);
+    ws.addEventListener("open", () => ws.send(expiredHeader));
+    ws.addEventListener("message", () => {
+      clearTimeout(timer);
+      try { ws.close(); } catch {}
+      reject(new Error("Expired subscription unexpectedly received a VLESS response"));
+    });
+    ws.addEventListener("error", () => {
+      clearTimeout(timer);
+      reject(new Error("Expired-subscription WebSocket handshake failed unexpectedly"));
+    });
+    ws.addEventListener("close", (event) => {
+      clearTimeout(timer);
+      resolve(event.code);
+    });
+  });
+  assert.equal(expiredCloseCode, 1008, "Expired subscriptions must be rejected before VLESS authentication succeeds");
+  console.log("Expired subscription rejection test passed.");
+
 } finally {
   if (seeded) {
     await d1("DELETE FROM usage_events WHERE subscription_id=?", [id]).catch(() => []);
@@ -223,5 +264,11 @@ try {
     await d1("DELETE FROM client_credentials WHERE subscription_id=?", [quotaTestId]).catch(() => []);
     await d1("DELETE FROM audit_events WHERE subject_id=?", [quotaTestId]).catch(() => []);
     await d1("DELETE FROM subscriptions WHERE id=?", [quotaTestId]).catch(() => []);
+  }
+  if (expiredTestSeeded) {
+    await d1("DELETE FROM usage_events WHERE subscription_id=?", [expiredTestId]).catch(() => []);
+    await d1("DELETE FROM client_credentials WHERE subscription_id=?", [expiredTestId]).catch(() => []);
+    await d1("DELETE FROM audit_events WHERE subject_id=?", [expiredTestId]).catch(() => []);
+    await d1("DELETE FROM subscriptions WHERE id=?", [expiredTestId]).catch(() => []);
   }
 }
