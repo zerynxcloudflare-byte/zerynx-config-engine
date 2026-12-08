@@ -47,8 +47,8 @@ function constantTimeEqual(a: string, b: string): boolean {
 function authorized(request: Request, secret: string | undefined): boolean {
   if (!secret) return false;
   const header = request.headers.get("Authorization") || "";
-  const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
-  return constantTimeEqual(supplied, secret);
+  const supplied = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  return constantTimeEqual(supplied, secret.trim());
 }
 
 async function sha256(value: string): Promise<string> {
