@@ -57,13 +57,13 @@ try {
     [randomUUID(), id, uuidHash]
   );
 
-  const hostBytes = Buffer.from([45, 79, 112, 203]);
+  const hostBytes = Buffer.from("tcpbin.com", "utf8");
   const uuidBytes = Buffer.from(clientUuid.replaceAll("-", ""), "hex");
   const prefix = "ZERYNX-RAW-TCP-SMOKE-7D4A9C:";
   const line = Buffer.from(prefix + "x".repeat(4096 - Buffer.byteLength(prefix) - 1) + "\n", "utf8");
   const chunks = Array.from({ length: 64 }, () => line);
   const requestPayload = Buffer.concat(chunks);
-  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 1, ...hostBytes]);
+  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 2, hostBytes.length, ...hostBytes]);
   const frame = Buffer.concat([vlessHeader, chunks[0]]);
 
   const routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect");
