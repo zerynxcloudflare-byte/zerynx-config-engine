@@ -87,6 +87,13 @@ jobs:
           console.log('Worker health and country capacity smoke tests passed.');
           NODE
 
+      - name: VLESS TCP end-to-end smoke test
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          WORKER_BASE_URL: https://zerynx-edge-engine.pite-harry.workers.dev
+        run: node scripts/smoke-vless.mjs
+
       - name: Capture Worker runtime exception details
         if: failure()
         env:
