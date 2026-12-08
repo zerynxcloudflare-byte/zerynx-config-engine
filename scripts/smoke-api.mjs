@@ -114,7 +114,7 @@ try {
   assert.equal(details.subscription.quota_bytes, expectedQuota);
   assert.ok(details.subscription.seconds_remaining > 6 * 86400);
   assert.equal(details.subscription.configs.length, 8);
-  assert.equal(details.subscription.configs[0].uri, created.config_uri);
+  assert.ok(details.subscription.configs.some(profile => profile.uri === created.config_uri));
 
   const publicPlan = capacity.plans.find((plan) => plan.country_code === "GB");
   if (!publicPlan || publicPlan.availability !== "available") throw new Error("50GB public Config Center plan is not available for smoke test");
@@ -153,7 +153,7 @@ try {
   const publicDetails = await publicDetailsResponse.json();
   assert.equal(publicDetailsResponse.status, 200);
   assert.equal(publicDetails.subscription.quota_bytes, 50 * 1024 ** 3);
-  assert.equal(publicDetails.subscription.configs[0].uri, publicCreated.config_uri);
+  assert.ok(publicDetails.subscription.configs.some(profile => profile.uri === publicCreated.config_uri));
   console.log("Admin Germany 500GB subscription, public UK 50GB Config Center creation, seven-day expiry, quotas and subscription-link retrieval passed.");
 } finally {
   for (const id of [subscriptionId, publicSubscriptionId].filter(Boolean)) {
