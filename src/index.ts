@@ -326,7 +326,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return json({ ok: true, app: "ZERYNX Config Engine", version: "0.1.0", status: "worker-online" });
   }
   if (path === "/api/v1/health" && request.method === "GET") return health(env);
-  if (path === "/api/v1/radar" && request.method === "GET") return radar(env);\n  if (path === "/api/v1/capacity" && request.method === "GET") return capacity(env);
+  if (path === "/api/v1/radar" && request.method === "GET") return radar(env);
+  if (path === "/api/v1/capacity" && request.method === "GET") return capacity(env);
   if (path === "/api/v1/admin/nodes" && request.method === "POST") return upsertNode(request, env);
   if (path === "/api/v1/usage/report" && request.method === "POST") return ingestUsage(request, env);
   if (path === "/api/v1/configs/create" && request.method === "POST") {
