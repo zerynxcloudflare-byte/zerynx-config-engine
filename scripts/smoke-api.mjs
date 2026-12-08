@@ -38,12 +38,33 @@ try {
   assert.equal(corsResponse.status, 200);
   assert.equal(corsResponse.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
 
-  const response = await fetch(base + "/api/v1/admin/subscriptions", {
-    method: "POST",
-    headers: { authorization: "Bearer " + adminToken, "content-type": "application/json" },
-    body: JSON.stringify({ plan_code: planCode })
-  });
-  const created = await response.json();
+  const requestBody = JSON.stringify({ plan_code: planCode });
+  let response;
+  let created;
+  let lastResponse = "no response";
+  for (let attempt = 0; attempt < 12; attempt++) {
+    response = await fetch(base + "/api/v1/admin/subscriptions?attempt=" + attempt, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + adminToken,
+        "content-type": "application/json",
+        "cache-control": "no-cache",
+        "pragma": "no-cache"
+      },
+      body: requestBody,
+      signal: AbortSignal.timeout(10000)
+    });
+    const responseText = await response.text();
+    try {
+      created = JSON.parse(responseText);
+      if (response.ok || response.status < 500) break;
+      lastResponse = "HTTP " + response.status + " " + responseText.slice(0, 220);
+    } catch {
+      lastResponse = "HTTP " + response.status + " " + (response.headers.get("content-type") || "") + " " + responseText.slice(0, 220);
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  if (!created) throw new Error("Subscription endpoint did not return JSON after retries: " + lastResponse);
   assert.equal(response.status, 201, "subscription creation must return 201: " + JSON.stringify(created));
   assert.equal(created.ok, true);
   assert.equal(created.subscription.quota_bytes, expectedQuota);
