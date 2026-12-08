@@ -51,7 +51,7 @@ try {
   assert.ok((preflight.headers.get("access-control-allow-methods") || "").includes("POST"));
   assert.ok((preflight.headers.get("access-control-allow-headers") || "").toLowerCase().includes("content-type"));
 
-  const requestBody = JSON.stringify({ plan_code: planCode });
+  const requestBody = JSON.stringify({ server_code: availablePlan.server_code });
   let response;
   let created;
   let lastResponse = "no response";
