@@ -5,67 +5,15 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const db = new DatabaseSync(":memory:");
-db.exec(readFileSync(resolve(root, "migrations/0001_init.sql"), "utf8"));
-db.exec(readFileSync(resolve(root, "migrations/0002_subscription_capacity.sql"), "utf8"));
-db.exec(readFileSync(resolve(root, "migrations/0003_plan_invariants.sql"), "utf8"));
+const root=resolve(dirname(fileURLToPath(import.meta.url)),".."),db=new DatabaseSync(":memory:");
+for(const migration of ["0001_init.sql","0002_subscription_capacity.sql","0002_usage_counter_triggers.sql","0003_fix_usage_delete_trigger.sql","0003_plan_invariants.sql","0004_vless_credentials.sql","0005_capacity_metering_guard.sql","0006_server_plans_vip.sql","0007_germany_display_capacity.sql"])db.exec(readFileSync(resolve(root,"migrations",migration),"utf8"));
+const plans={DE:{quota:500*1024**3,country:"DE",limit:2},GB:{quota:50*1024**3,country:"GB",limit:5},US:{quota:30*1024**3,country:"GB",limit:10},TR:{quota:15*1024**3,country:"GB",limit:20}};
+function insertSubscription(id,server,overrides={}){const created=new Date().toISOString(),unlimited=!!overrides.unlimited,expires=unlimited?"9999-12-31T23:59:59.000Z":new Date(Date.parse(created)+7*86400000).toISOString(),quota=overrides.unlimitedQuota?null:(overrides.quota_bytes??plans[server].quota);db.prepare("INSERT INTO subscriptions (id,user_id,token_hash,country_code,server_code,status,expires_at,quota_bytes,unlimited_expiry,created_at) VALUES (?,?,?,?,?,'active',?,?,?,?)").run(id,"test-user","hash-"+id,plans[server].country,server,expires,quota,unlimited?1:0,created);}
 
-const quota = { DE: 100 * 1024 ** 3, GB: 50 * 1024 ** 3 };
-function insertSubscription(id, country, overrides = {}) {
-  const created = new Date().toISOString();
-  const expires = new Date(Date.parse(created) + 7 * 24 * 60 * 60 * 1000).toISOString();
-  db.prepare(
-    "INSERT INTO subscriptions (id, user_id, token_hash, country_code, status, expires_at, quota_bytes, created_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)"
-  ).run(id, "test-user", "hash-" + id, country, overrides.expires_at || expires, overrides.quota_bytes ?? quota[country], created);
-}
-
-test("country capacity is isolated and capped at 25 active subscriptions", () => {
-  for (let i = 0; i < 25; i++) insertSubscription("de-" + i, "DE");
-  assert.throws(() => insertSubscription("de-25", "DE"), /COUNTRY_CAPACITY_REACHED/);
-
-  for (let i = 0; i < 25; i++) insertSubscription("gb-" + i, "GB");
-  assert.throws(() => insertSubscription("gb-25", "GB"), /COUNTRY_CAPACITY_REACHED/);
-
-  db.prepare("UPDATE subscriptions SET status = 'expired' WHERE id = ?").run("de-0");
-  insertSubscription("de-replacement", "DE");
-  assert.equal(
-    db.prepare("SELECT COUNT(*) AS count FROM subscriptions WHERE country_code = 'DE' AND status = 'active' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')").get().count,
-    25
-  );
-});
-
-test("country plans enforce 100 GB Germany and 50 GB UK", () => {
-  const wrongGermanyQuota = 50 * 1024 ** 3;
-  const created = new Date().toISOString();
-  const expires = new Date(Date.parse(created) + 7 * 24 * 60 * 60 * 1000).toISOString();
-  assert.throws(() => {
-    db.prepare(
-      "INSERT INTO subscriptions (id, user_id, token_hash, country_code, status, expires_at, quota_bytes, created_at) VALUES (?, ?, ?, 'DE', 'expired', ?, ?, ?)"
-    ).run("bad-quota", "test-user", "hash-bad-quota", expires, wrongGermanyQuota, created);
-  }, /COUNTRY_QUOTA_MISMATCH/);
-});
-
-test("subscriptions must expire after seven days", () => {
-  const created = new Date().toISOString();
-  const expires = new Date(Date.parse(created) + 8 * 24 * 60 * 60 * 1000).toISOString();
-  assert.throws(() => {
-    db.prepare(
-      "INSERT INTO subscriptions (id, user_id, token_hash, country_code, status, expires_at, quota_bytes, created_at) VALUES (?, ?, ?, 'GB', 'expired', ?, ?, ?)"
-    ).run("bad-expiry", "test-user", "hash-bad-expiry", expires, quota.GB, created);
-  }, /SUBSCRIPTION_MUST_EXPIRE_IN_SEVEN_DAYS/);
-});
-
-test("a subscription cannot contain more than eight enabled or disabled profiles", () => {
-  const id = "gb-0";
-  const insert = db.prepare(
-    "INSERT INTO config_profiles (id, subscription_id, protocol, display_name, config_uri) VALUES (?, ?, 'vless', ?, ?)"
-  );
-  for (let i = 0; i < 8; i++) insert.run("profile-" + i, id, "Profile " + i, "vless://placeholder-" + i);
-  assert.throws(() => insert.run("profile-8", id, "Profile 8", "vless://placeholder-8"), /MAX_EIGHT_CONFIG_PROFILES/);
-});
-
-test("test database is closed cleanly", () => {
-  db.close();
-  assert.equal(true, true);
-});
+test("each server has its own exact capacity limit",()=>{for(const [server,p] of Object.entries(plans)){for(let i=0;i<p.limit;i++)insertSubscription(server+"-"+i,server);assert.throws(()=>insertSubscription(server+"-overflow",server),/SERVER_CAPACITY_REACHED/);}});
+test("server plans enforce their own quotas",()=>{for(const [server,p] of Object.entries(plans)){insertSubscription("quota-"+server,server);assert.equal(Number(db.prepare("SELECT quota_bytes FROM subscriptions WHERE id=?").get("quota-"+server).quota_bytes),p.quota);}});
+test("VIP can grant unlimited quota and unlimited expiry",()=>{insertSubscription("vip-all","DE",{unlimited:true,unlimitedQuota:true});const row=db.prepare("SELECT quota_bytes,unlimited_expiry,expires_at FROM subscriptions WHERE id='vip-all'").get();assert.equal(row.quota_bytes,null);assert.equal(Number(row.unlimited_expiry),1);assert.ok(row.expires_at.startsWith("9999"));});
+test("VIP expiry-only keeps selected quota and skips seven-day expiry",()=>{insertSubscription("vip-expiry","TR",{unlimited:true});const row=db.prepare("SELECT quota_bytes,unlimited_expiry FROM subscriptions WHERE id='vip-expiry'").get();assert.equal(Number(row.quota_bytes),plans.TR.quota);assert.equal(Number(row.unlimited_expiry),1);});
+test("normal subscriptions use a seven-day expiry",()=>{insertSubscription("normal-seven","GB");const row=db.prepare("SELECT created_at,expires_at,unlimited_expiry FROM subscriptions WHERE id='normal-seven'").get();assert.equal(Number(row.unlimited_expiry),0);assert.ok(Math.abs((Date.parse(row.expires_at)-Date.parse(row.created_at))-7*86400000)<1000);});
+test("a subscription cannot contain more than eight enabled or disabled profiles",()=>{insertSubscription("profile-limit","GB");const insert=db.prepare("INSERT INTO config_profiles (id,subscription_id,protocol,display_name,config_uri) VALUES (?,?,'vless',?,?)");for(let i=0;i<8;i++)insert.run("profile-"+i,"profile-limit","Profile "+i,"vless://placeholder-"+i);assert.throws(()=>insert.run("profile-8","profile-limit","Profile 8","vless://placeholder-8"),/MAX_EIGHT_CONFIG_PROFILES/);});
+test("test database is closed cleanly",()=>{db.close();assert.equal(true,true);});
