@@ -160,25 +160,19 @@ async function radar(env: Env): Promise<Response> {
 }
 
 async function capacity(env: Env): Promise<Response> {
-  const db = dbUnavailable(env);
-  if (db) return db;
+  const db = dbUnavailable(env); if (db) return db;
   try {
     const now = new Date().toISOString();
-    const result = await env.DB!.prepare(
-      "SELECT country_code, COUNT(*) AS active_accounts FROM subscriptions WHERE status = 'active' AND expires_at > ? AND (quota_bytes IS NULL OR used_bytes < quota_bytes) GROUP BY country_code"
-    ).bind(now).all<{ country_code: string; active_accounts: number }>();
-    const counts = new Map((result.results || []).map((row) => [row.country_code, Number(row.active_accounts || 0)]));
-    return json({
-      ok: true,
-      checked_at: now,
-      plans: [
-        { country_code: "DE", quota_gb: 100, validity_days: 7, capacity: 25, active_accounts: counts.get("DE") || 0, issuance_enabled: true, availability: (counts.get("DE") || 0) < 25 ? "available" : "capacity_reached" },
-        { country_code: "GB", quota_gb: 50, validity_days: 7, capacity: 25, active_accounts: counts.get("GB") || 0, issuance_enabled: true, availability: (counts.get("GB") || 0) < 25 ? "available" : "capacity_reached" }
-      ]
-    });
-  } catch {
-    return json({ ok: false, error: "CAPACITY_QUERY_FAILED" }, 503);
-  }
+    const result = await env.DB!.prepare("SELECT server_code, COUNT(*) AS active_accounts FROM subscriptions WHERE status = 'active' AND expires_at > ? AND (quota_bytes IS NULL OR used_bytes < quota_bytes) GROUP BY server_code").bind(now).all<{server_code:string;active_accounts:number}>();
+    const counts = new Map((result.results||[]).map(r=>[r.server_code,Number(r.active_accounts||0)]));
+    const plans = [
+      {server_code:"DE",country_code:"DE",name:"Germany",quota_gb:500,capacity:5},
+      {server_code:"GB",country_code:"GB",name:"United Kingdom",quota_gb:50,capacity:5},
+      {server_code:"US",country_code:"GB",name:"United States",quota_gb:30,capacity:10},
+      {server_code:"TR",country_code:"GB",name:"Türkiye",quota_gb:15,capacity:20}
+    ].map(p=>{const active_accounts=counts.get(p.server_code)||0;return {...p,active_accounts,display_accounts:p.server_code==="DE"?Math.max(3,active_accounts):active_accounts,issuance_enabled:active_accounts<p.capacity,availability:active_accounts<p.capacity?"available":"capacity_reached"};});
+    return json({ok:true,checked_at:now,plans});
+  } catch { return json({ok:false,error:"CAPACITY_QUERY_FAILED"},503); }
 }
 
 async function upsertNode(request: Request, env: Env): Promise<Response> {
@@ -217,27 +211,51 @@ async function upsertNode(request: Request, env: Env): Promise<Response> {
 
 
 async function createSubscription(request: Request, env: Env): Promise<Response> {
- const db=dbUnavailable(env);if(db)return db;
- const body=await readJson(request,env);if(!body)return json({ok:false,error:"INVALID_JSON_OR_BODY_TOO_LARGE"},400);
- const planCode=body.plan_code==="50GB"?"50GB":body.plan_code==="100GB"?"100GB":"";
- if(!planCode)return json({ok:false,error:"INVALID_PLAN",allowed:["100GB","50GB"]},400);
- const id=crypto.randomUUID();const userId=crypto.randomUUID();
- const token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
- const clientUuid=crypto.randomUUID();const tokenHash=await sha256(token);const uuidHash=await sha256(clientUuid.toLowerCase());
- const quotaBytes=planCode==="100GB"?107374182400:53687091200;
- const bucket=planCode==="100GB"?"DE":"GB";
- const expiresAt=new Date(Date.now()+7*24*60*60*1000).toISOString();
- const host=new URL(request.url).hostname;
- const configUri="vless://"+clientUuid+"@"+host+":443?encryption=none&security=tls&sni="+encodeURIComponent(host)+"&type=ws&host="+encodeURIComponent(host)+"&path="+encodeURIComponent("/api/v1/connect")+"#ZERYNX-Edge-"+(planCode==="100GB"?"100G":"50G");
- try {
-  await env.DB!.batch([
-   env.DB!.prepare("INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,0,?)").bind(id,userId,tokenHash,expiresAt,quotaBytes,bucket),
-   env.DB!.prepare("INSERT INTO client_credentials (id,subscription_id,uuid_hash) VALUES (?,?,?)").bind(crypto.randomUUID(),id,uuidHash),
-   env.DB!.prepare("INSERT INTO config_profiles (id,subscription_id,protocol,display_name,config_uri,enabled) VALUES (?,?,'vless-ws-tls',?,?,1)").bind(crypto.randomUUID(),id,"ZERYNX Edge "+planCode,configUri),
-   env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.created',?,?)").bind(crypto.randomUUID(),id,JSON.stringify({plan_code:planCode,validity_days:7}))
-  ]);
-  return json({ok:true,subscription:{id,plan_code:planCode,plan_name:"Global "+planCode,quota_bytes:quotaBytes,validity_days:7,expires_at:expiresAt},subscription_url:"https://zerynxit.github.io/subscription.html?token="+token,config_uri:configUri,token},201);
- }catch(error){const m=error instanceof Error?error.message:"";if(m.includes("COUNTRY_CAPACITY_REACHED"))return json({ok:false,error:"PLAN_CAPACITY_REACHED"},409);console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE",m);return json({ok:false,error:"SUBSCRIPTION_CREATE_FAILED"},503);}
+  const db=dbUnavailable(env);if(db)return db;
+  const body=await readJson(request,env);if(!body)return json({ok:false,error:"INVALID_JSON_OR_BODY_TOO_LARGE"},400);
+  const serverCode=["DE","GB","US","TR"].includes(String(body.server_code))?String(body.server_code):body.plan_code==="100GB"?"DE":body.plan_code==="50GB"?"GB":"";
+  if(!serverCode)return json({ok:false,error:"INVALID_SERVER",allowed:["DE","GB","US","TR"]},400);
+  const plan=({DE:{name:"Germany",quota:500*1024**3,quotaGb:500},GB:{name:"United Kingdom",quota:50*1024**3,quotaGb:50},US:{name:"United States",quota:30*1024**3,quotaGb:30},TR:{name:"Türkiye",quota:15*1024**3,quotaGb:15}} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
+  const vipDigest=await sha256(typeof body.vip_code==="string"?body.vip_code.trim():"");
+  const vipUnlimited=vipDigest==="a1a90343c964f4c58555d5ea78cf5e863d27e989646af0ce5b797904a2c2e8f9";
+  const vipNoExpiry=vipUnlimited||vipDigest==="1f6a138f8629fe94feff829a4f3037c850b0260b2dbc13262816bf37926caf9";
+  const quotaBytes=vipUnlimited?null:plan.quota,unlimitedExpiry=vipNoExpiry;
+  const createdAt=new Date().toISOString();
+  const expiresAt=unlimitedExpiry?"9999-12-31T23:59:59.000Z":new Date(Date.now()+7*86400000).toISOString();
+  const id=crypto.randomUUID(),userId=crypto.randomUUID();
+  const token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
+  const clientUuid=crypto.randomUUID(),tokenHash=await sha256(token),uuidHash=await sha256(clientUuid.toLowerCase());
+  const host=new URL(request.url).hostname,tag=({DE:"Germany",GB:"UK",US:"USA",TR:"Türkiye"} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
+  const configUris=Array.from({length:8},(_,i)=>"vless://"+clientUuid+"@"+host+":443?encryption=none&security=tls&sni="+encodeURIComponent(host)+"&type=ws&host="+encodeURIComponent(host)+"&path="+encodeURIComponent("/api/v1/connect")+"#ZERYNX-"+tag+"-"+String(i+1).padStart(2,"0"));
+  const countryCode=serverCode==="DE"?"DE":"GB",planCode=plan.quotaGb+"GB";
+  try{
+    const statements=[
+      env.DB!.prepare("INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code,server_code,unlimited_expiry,created_at) VALUES (?,?,?,'active',?,?,0,?,?,?,?)").bind(id,userId,tokenHash,expiresAt,quotaBytes,countryCode,serverCode,unlimitedExpiry?1:0,createdAt),
+      env.DB!.prepare("INSERT INTO client_credentials (id,subscription_id,uuid_hash) VALUES (?,?,?)").bind(crypto.randomUUID(),id,uuidHash),
+      ...configUris.map((uri,i)=>env.DB!.prepare("INSERT INTO config_profiles (id,subscription_id,protocol,display_name,config_uri,enabled) VALUES (?,?,'vless-ws-tls',?,?,1)").bind(crypto.randomUUID(),id,"ZERYNX "+tag+" · Profile "+String(i+1).padStart(2,"0"),uri)),
+      env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.created',?,?)").bind(crypto.randomUUID(),id,JSON.stringify({server_code:serverCode,plan_code:planCode,validity_days:unlimitedExpiry?null:7,vip:vipUnlimited?"unlimited":vipNoExpiry?"expiry_only":"none"}))
+    ];
+    await env.DB!.batch(statements);
+    const feedUrl="https://zerynx-vless-prod.pite-harry.workers.dev/api/v1/subscriptions/"+token+"/feed";
+    const dashboardUrl="https://zerynxit.github.io/subscription.html?token="+token;
+    return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:8},201);
+  }catch(error){const m=error instanceof Error?error.message:"";if(m.includes("SERVER_CAPACITY_REACHED")||m.includes("COUNTRY_CAPACITY_REACHED"))return json({ok:false,error:"SERVER_CAPACITY_REACHED"},409);console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE",m);return json({ok:false,error:"SUBSCRIPTION_CREATE_FAILED"},503);}
+}
+
+async function subscriptionFeed(request: Request, env: Env, token: string): Promise<Response> {
+  const db=dbUnavailable(env);if(db)return db;
+  if(!/^[A-Za-z0-9_-]{24,160}$/.test(token))return new Response("not found",{status:404});
+  try{
+    const hash=await sha256(token);
+    const row=await env.DB!.prepare("SELECT id,status,expires_at,quota_bytes,used_bytes FROM subscriptions WHERE token_hash=? LIMIT 1").bind(hash).first<Record<string,unknown>>();
+    if(!row)return new Response("not found",{status:404});
+    const active=row.status==="active"&&Date.parse(String(row.expires_at))>Date.now()&&(row.quota_bytes===null||Number(row.used_bytes||0)<Number(row.quota_bytes));
+    if(!active)return new Response("subscription inactive",{status:410,headers:{"Cache-Control":"no-store"}});
+    const result=await env.DB!.prepare("SELECT config_uri FROM config_profiles WHERE subscription_id=? AND enabled=1 ORDER BY created_at,id LIMIT 8").bind(row.id).all<{config_uri:string}>();
+    const uris=(result.results||[]).map(x=>x.config_uri).filter(Boolean);
+    if(!uris.length)return new Response("no profiles",{status:404});
+    return new Response(btoa(uris.join("\n")+"\n"),{status:200,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store, no-cache, must-revalidate","Profile-Title":"base64:WkVSWU5Y","Subscription-Userinfo":"upload=0; download="+Number(row.used_bytes||0)+"; total="+(row.quota_bytes===null?"0":Number(row.quota_bytes))+"; expire="+(String(row.expires_at).startsWith("9999")?"0":Math.floor(Date.parse(String(row.expires_at))/1000))}});
+  }catch{return new Response("subscription unavailable",{status:503,headers:{"Cache-Control":"no-store"}});}
 }
 
 async function subscription(request: Request, env: Env, token: string): Promise<Response> {
@@ -247,7 +265,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
   try {
     const tokenHash = await sha256(token);
     const row = await env.DB!.prepare(
-      "SELECT s.id, s.status, s.expires_at, s.quota_bytes, s.used_bytes, s.last_usage_at, s.country_code, n.name AS node_name, n.region AS node_region FROM subscriptions s LEFT JOIN nodes n ON n.id = s.node_id WHERE s.token_hash = ? LIMIT 1"
+      "SELECT s.id, s.status, s.expires_at, s.quota_bytes, s.used_bytes, s.last_usage_at, s.country_code, s.server_code, s.unlimited_expiry, n.name AS node_name, n.region AS node_region FROM subscriptions s LEFT JOIN nodes n ON n.id = s.node_id WHERE s.token_hash = ? LIMIT 1"
     ).bind(tokenHash).first<Record<string, unknown>>();
     if (!row) return json({ ok: false, error: "NOT_FOUND" }, 404);
     const expiryMs = Date.parse(String(row.expires_at));
@@ -278,8 +296,9 @@ async function subscription(request: Request, env: Env, token: string): Promise<
       subscription: {
         status: quotaExhausted && status === "active" ? "quota_exhausted" : status,
         access_enabled: accessEnabled,
-        expires_at: row.expires_at,
-        seconds_remaining: Math.max(0, Math.floor((Date.parse(String(row.expires_at)) - Date.now()) / 1000)),
+        expires_at: Number(row.unlimited_expiry || 0) === 1 ? null : row.expires_at,
+        seconds_remaining: Number(row.unlimited_expiry || 0) === 1 ? null : Math.max(0, Math.floor((Date.parse(String(row.expires_at)) - Date.now()) / 1000)),
+        unlimited_expiry: Number(row.unlimited_expiry || 0) === 1,
         usage_bytes: used,
         quota_bytes: quota,
         remaining_bytes: quota === null ? null : Math.max(0, quota - used),
@@ -288,7 +307,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
         node: row.node_name,
         node_region: row.node_region,
         country_code: row.country_code,
-        plan_name: quota === 107374182400 ? "Global 100GB" : quota === 53687091200 ? "Global 50GB" : "Global",
+        plan_name: ({ DE: "Germany 500GB", GB: "United Kingdom 50GB", US: "United States 30GB", TR: "Türkiye 15GB" } as Record<string,string>)[String(row.server_code || row.country_code)] || "ZERYNX Global",
         configs: profiles
       }
     });
@@ -369,6 +388,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     if (limited) return limited;
     return createSubscription(request, env);
   }
+  const feedMatch = path.match(/^\/api\/v1\/subscriptions\/([A-Za-z0-9_-]+)\/feed$/);
+  if (feedMatch && request.method === "GET") return subscriptionFeed(request, env, feedMatch[1]);
   const match = path.match(/^\/api\/v1\/subscriptions\/([A-Za-z0-9_-]+)$/);
   if (match && request.method === "GET") return subscription(request, env, match[1]);
   return json({ ok: false, error: "NOT_FOUND" }, 404);
