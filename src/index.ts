@@ -1,4 +1,3 @@
-import { handleVlessWebSocket } from "./vless";
 interface Env {
   DB?: D1Database;
   APP_ENV?: string;
@@ -385,6 +384,7 @@ export default {
         if (origin && !getAllowedOrigins(env).includes(origin)) {
           return json({ ok: false, error: "ORIGIN_NOT_ALLOWED" }, 403);
         }
+        const { handleVlessWebSocket } = await import("./vless");
         return await handleVlessWebSocket(request, env);
       }
       return await handle(request, env);
