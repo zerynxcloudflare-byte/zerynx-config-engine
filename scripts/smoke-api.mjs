@@ -101,6 +101,10 @@ try {
   assert.equal(token, created.token);
   const feedResponse = await fetch(created.subscription_feed_url, { cache: "no-store" });
   assert.equal(feedResponse.status, 200, "client subscription feed must be available");
+  const initialUserinfo = feedResponse.headers.get("subscription-userinfo") || "";
+  assert.match(initialUserinfo, /upload=0/);
+  assert.match(initialUserinfo, /download=0/);
+  assert.match(initialUserinfo, /total=536870912000/);
   const feedText = Buffer.from(await feedResponse.text(), "base64").toString("utf8").trim().split(/\r?\n/);
   assert.equal(feedText.length, 8, "client subscription must contain eight VLESS profiles");
   assert.ok(feedText.every(uri => uri.startsWith("vless://")), "every feed line must be a VLESS URI");
