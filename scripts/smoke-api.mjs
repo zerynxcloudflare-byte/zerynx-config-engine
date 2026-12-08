@@ -27,6 +27,7 @@ async function d1(sql, params = []) {
 
 let subscriptionId = "";
 let publicSubscriptionId = "";
+const additionalSubscriptionIds = [];
 try {
   const capacityResponse = await fetch(base + "/api/v1/capacity");
   const capacity = await capacityResponse.json();
@@ -167,9 +168,38 @@ try {
   assert.equal(publicDetailsResponse.status, 200);
   assert.equal(publicDetails.subscription.quota_bytes, 50 * 1024 ** 3);
   assert.ok(publicDetails.subscription.configs.some(profile => profile.uri === publicCreated.config_uri));
-  console.log("Admin Germany 500GB subscription, public UK 50GB Config Center creation, seven-day expiry, quotas and subscription-link retrieval passed.");
+
+  // Exercise every newer server_code through the real admin issuance path.
+  // US/TR previously failed because the legacy country_code column only accepts DE/GB.
+  for (const serverCode of ["US", "TR"]) {
+    const plan = capacity.plans.find(item => item.server_code === serverCode);
+    if (!plan || !plan.issuance_enabled) {
+      console.log("Skipping " + serverCode + " issuance smoke test: capacity is currently full.");
+      continue;
+    }
+    const planResponse = await fetch(base + "/api/v1/admin/subscriptions", {
+      method: "POST",
+      headers: { authorization: "Bearer " + adminToken, "content-type": "application/json", "cache-control": "no-cache" },
+      body: JSON.stringify({ server_code: serverCode }),
+      signal: AbortSignal.timeout(10000)
+    });
+    const planText = await planResponse.text();
+    let planCreated;
+    try { planCreated = JSON.parse(planText); }
+    catch { throw new Error(serverCode + " issuance returned non-JSON: HTTP " + planResponse.status + " " + planText.slice(0, 200)); }
+    assert.equal(planResponse.status, 201, serverCode + " subscription issuance must return 201: " + JSON.stringify(planCreated));
+    assert.equal(planCreated.ok, true);
+    assert.equal(planCreated.subscription.server_code, serverCode);
+    assert.equal(planCreated.subscription.quota_bytes, plan.quota_gb * 1024 ** 3);
+    assert.equal(planCreated.config_count, 8);
+    const hash = createHash("sha256").update(planCreated.token).digest("hex");
+    const createdRows = await d1("SELECT id FROM subscriptions WHERE token_hash=? LIMIT 1", [hash]);
+    assert.equal(createdRows.length, 1);
+    additionalSubscriptionIds.push(String(createdRows[0].id));
+  }
+  console.log("Admin DE/US/TR issuance, public UK Config Center creation, seven-day expiry, quotas, eight profiles and subscription-link retrieval passed.");
 } finally {
-  for (const id of [subscriptionId, publicSubscriptionId].filter(Boolean)) {
+  for (const id of [subscriptionId, publicSubscriptionId, ...additionalSubscriptionIds].filter(Boolean)) {
     await d1("DELETE FROM usage_events WHERE subscription_id=?", [id]);
     await d1("DELETE FROM config_profiles WHERE subscription_id=?", [id]);
     await d1("DELETE FROM client_credentials WHERE subscription_id=?", [id]);
