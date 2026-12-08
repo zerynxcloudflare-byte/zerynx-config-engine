@@ -60,9 +60,13 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           const base = process.env.WORKER_BASE_URL;
+          const rootResponse = await fetch(base);
+          console.log('Worker root:', rootResponse.status, await rootResponse.clone().text());
           const healthResponse = await fetch(`${base}/api/v1/health`);
+          const healthText = await healthResponse.text();
+          console.log('Worker health:', healthResponse.status, healthText);
           assert.equal(healthResponse.status, 200, 'health endpoint must return HTTP 200');
-          const health = await healthResponse.json();
+          const health = JSON.parse(healthText);
           assert.equal(health.ok, true, 'health endpoint must report ok');
           assert.equal(health.control_plane, 'operational', 'control plane must be operational');
           assert.equal(health.database, 'connected', 'D1 must be connected');
