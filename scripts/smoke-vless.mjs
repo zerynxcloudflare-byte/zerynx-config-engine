@@ -153,7 +153,7 @@ try {
     d1_metered_bytes: meteredBytes
   }));
 
-  const quotaBytes = 1024 * 1024;
+  const quotaBytes = quota;
   const remainingBytes = 768;
   await d1(
     "INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,?,?)",
@@ -166,7 +166,7 @@ try {
   );
   const quotaUuidBytes = Buffer.from(quotaTestUuid.replaceAll("-", ""), "hex");
   const quotaHeader = Buffer.from([0, ...quotaUuidBytes, 0, 1, 16, 146, 2, hostBytes.length, ...hostBytes]);
-  const quotaPayload = Buffer.from("Q".repeat(512), "utf8");
+  const quotaPayload = Buffer.from("Q".repeat(511) + "\n", "utf8");
   const quotaFrame = Buffer.concat([quotaHeader, quotaPayload]);
   const quotaEcho = await new Promise((resolve, reject) => {
     const ws = new WebSocket(socketUrl);
