@@ -1,19 +1,5 @@
 {
-  "name": "zerynx-config-engine",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit",
-    "db:local": "wrangler d1 migrations apply DB --local",
-    "db:remote": "wrangler d1 migrations apply DB --remote",
-    "test": "node --test"
-  },
-  "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261207.1",
-    "typescript": "^5.9.3",
-    "wrangler": "^4.171.0"
-  }
+ "name":"zerynx-config-engine","version":"0.2.0","private":true,"type":"module",
+ "scripts":{"dev":"wrangler dev","deploy":"wrangler deploy","typecheck":"tsc --noEmit","db:local":"wrangler d1 migrations apply DB --local","db:remote":"wrangler d1 migrations apply DB --remote","test":"node --experimental-strip-types --test"},
+ "devDependencies":{"@cloudflare/workers-types":"^5.20261207.1","typescript":"^5.9.3","wrangler":"^4.171.0"}
 }

@@ -1,3 +1,5 @@
+import { handleVlessWebSocket } from "./vless";
+
 interface Env {
   DB?: D1Database;
   APP_ENV?: string;
@@ -85,8 +87,8 @@ async function health(env: Env): Promise<Response> {
       service: "ZERYNX Config Engine",
       status: "control_plane_operational",
       control_plane: "operational",
-      data_plane: "not_connected",
-      config_generation: "disabled_until_real_provisioner",
+      data_plane: "vless_ws_tcp_implemented",
+      config_generation: "real_vless_ws_tls",
       database: "connected",
       timestamp: new Date().toISOString()
     });
@@ -215,6 +217,32 @@ async function upsertNode(request: Request, env: Env): Promise<Response> {
   }
 }
 
+
+async function createSubscription(request: Request, env: Env): Promise<Response> {
+ if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok:false,error:"UNAUTHORIZED" },401);
+ const db=dbUnavailable(env);if(db)return db;
+ const body=await readJson(request,env);if(!body)return json({ok:false,error:"INVALID_JSON_OR_BODY_TOO_LARGE"},400);
+ const planCode=body.plan_code==="50GB"?"50GB":body.plan_code==="100GB"?"100GB":"";
+ if(!planCode)return json({ok:false,error:"INVALID_PLAN",allowed:["100GB","50GB"]},400);
+ const id=crypto.randomUUID();const userId=crypto.randomUUID();
+ const token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
+ const clientUuid=crypto.randomUUID();const tokenHash=await sha256(token);const uuidHash=await sha256(clientUuid.toLowerCase());
+ const quotaBytes=planCode==="100GB"?107374182400:53687091200;
+ const bucket=planCode==="100GB"?"DE":"GB";
+ const expiresAt=new Date(Date.now()+7*24*60*60*1000).toISOString();
+ const host=new URL(request.url).hostname;
+ const configUri="vless://"+clientUuid+"@"+host+":443?encryption=none&security=tls&sni="+encodeURIComponent(host)+"&type=ws&host="+encodeURIComponent(host)+"&path="+encodeURIComponent("/api/v1/connect")+"#ZERYNX-Edge-"+(planCode==="100GB"?"100G":"50G");
+ try {
+  await env.DB!.batch([
+   env.DB!.prepare("INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,0,?)").bind(id,userId,tokenHash,expiresAt,quotaBytes,bucket),
+   env.DB!.prepare("INSERT INTO client_credentials (id,subscription_id,uuid_hash) VALUES (?,?,?)").bind(crypto.randomUUID(),id,uuidHash),
+   env.DB!.prepare("INSERT INTO config_profiles (id,subscription_id,protocol,display_name,config_uri,enabled) VALUES (?,?,'vless-ws-tls',?,?,1)").bind(crypto.randomUUID(),id,"ZERYNX Edge "+planCode,configUri),
+   env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.created',?,?)").bind(crypto.randomUUID(),id,JSON.stringify({plan_code:planCode,validity_days:7}))
+  ]);
+  return json({ok:true,subscription:{id,plan_code:planCode,quota_bytes:quotaBytes,validity_days:7,expires_at:expiresAt},subscription_url:"https://zerynxit.github.io/subscription.html?token="+token,config_uri:configUri,token},201);
+ }catch(error){const m=error instanceof Error?error.message:"";if(m.includes("COUNTRY_CAPACITY_REACHED"))return json({ok:false,error:"PLAN_CAPACITY_REACHED"},409);console.error("ZERYNX_SUBSCRIPTION_CREATE_FAILURE",m);return json({ok:false,error:"SUBSCRIPTION_CREATE_FAILED"},503);}
+}
+
 async function subscription(request: Request, env: Env, token: string): Promise<Response> {
   const db = dbUnavailable(env);
   if (db) return db;
@@ -332,11 +360,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (path === "/api/v1/radar" && request.method === "GET") return radar(env);
   if (path === "/api/v1/capacity" && request.method === "GET") return capacity(env);
   if (path === "/api/v1/admin/nodes" && request.method === "POST") return upsertNode(request, env);
+  if (path === "/api/v1/admin/subscriptions" && request.method === "POST") return createSubscription(request, env);
+  if (path === "/api/v1/connect" && request.method === "GET") return handleVlessWebSocket(request, env);
   if (path === "/api/v1/usage/report" && request.method === "POST") return ingestUsage(request, env);
   if (path === "/api/v1/configs/create" && request.method === "POST") {
     const limited = await enforceRateLimit(request, env, "config-create", 5, 60);
     if (limited) return limited;
-    return json({ ok: false, error: "ENGINE_NOT_CONNECTED", message: "No real VPN node/provisioner is configured. No fake configuration was generated." }, 503);
+    return createSubscription(request, env);
   }
   const match = path.match(/^\/api\/v1\/subscriptions\/([A-Za-z0-9_-]+)$/);
   if (match && request.method === "GET") return subscription(request, env, match[1]);
