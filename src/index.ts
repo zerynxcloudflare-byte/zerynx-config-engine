@@ -402,14 +402,5 @@ export default {
       console.error("ZERYNX_REQUEST_FAILURE", { incident, message: error instanceof Error ? error.stack : String(error) });
       return json({ ok: false, error: "INTERNAL_ERROR", incident }, 500, corsHeaders(request, env));
     }
-  },
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil((async () => {
-      try {
-        await probeNodes(env);
-      } catch (error) {
-        console.error("ZERYNX_RADAR_CRON_FAILURE", { message: error instanceof Error ? error.message : "unknown" });
-      }
-    })());
   }
 };
