@@ -57,10 +57,11 @@ try {
     [randomUUID(), id, uuidHash]
   );
 
-  const hostBytes = Buffer.from([45, 79, 112, 203]);
+  const host = "www.google.com";
+  const hostBytes = Buffer.from(host, "utf8");
   const uuidBytes = Buffer.from(clientUuid.replaceAll("-", ""), "hex");
-  const requestPayload = Buffer.from("ZERYNX-RAW-TCP-SMOKE-7D4A9C:" + "x".repeat(4 * 1024) + "\n", "utf8");
-  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 1, ...hostBytes]);
+  const requestPayload = Buffer.from("GET /generate_204 HTTP/1.1\\r\\nHost: www.google.com\\r\\nConnection: close\\r\\nUser-Agent: ZERYNX-TCP-Smoke\\r\\n\\r\\n", "utf8");
+  const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 0, 80, 2, hostBytes.length, ...hostBytes]);
   const frame = Buffer.concat([vlessHeader, requestPayload]);
   const routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect");
   assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade");
@@ -91,7 +92,7 @@ try {
         }
         response = Buffer.concat([response, chunk]);
         const text = response.toString("utf8");
-        if (response.length >= requestPayload.length) {
+        if (text.includes("\\r\\n\\r\\n")) {
           clearTimeout(timer);
           try { ws.close(); } catch {}
           resolve(text);
