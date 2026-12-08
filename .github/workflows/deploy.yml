@@ -93,7 +93,17 @@ jobs:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           WORKER_BASE_URL: https://zerynx-config-center-prod.pite-harry.workers.dev
-        run: node scripts/smoke-vless.mjs
+        run: |
+          (timeout 20s npx wrangler tail zerynx-config-center-prod --format pretty > worker-vless-tail.log 2>&1) &
+          TAIL_PID=$!
+          sleep 3
+          set +e
+          node scripts/smoke-vless.mjs
+          TEST_STATUS=$?
+          sleep 2
+          kill "$TAIL_PID" 2>/dev/null || true
+          cat worker-vless-tail.log || true
+          exit "$TEST_STATUS"
 
       - name: Capture Worker runtime exception details
         if: failure()
