@@ -307,6 +307,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
         node: row.node_name,
         node_region: row.node_region,
         country_code: row.country_code,
+        server_code: row.server_code,
         plan_name: ({ DE: "Germany 500GB", GB: "United Kingdom 50GB", US: "United States 30GB", TR: "Türkiye 15GB" } as Record<string,string>)[String(row.server_code || row.country_code)] || "ZERYNX Global",
         configs: profiles
       }
