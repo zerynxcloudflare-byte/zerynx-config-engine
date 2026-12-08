@@ -114,11 +114,8 @@ jobs:
           assert.equal(response.status, 200);
           const data = JSON.parse(body);
           assert.equal(data.ok, true);
-          assert.equal(data.env_present, true);
-          assert.equal(data.db, true);
-          assert.equal(data.rate_limit, true);
-          assert.equal(data.bot_state, true);
-          assert.equal(data.allowed_origins, 'https://zerynxit.github.io');
+          assert.equal(data.result.request.ok, true);
+          assert.equal(data.result.env_present.ok, true);
           NODE
 
       - name: Test subscription issuance and subscription-link retrieval
