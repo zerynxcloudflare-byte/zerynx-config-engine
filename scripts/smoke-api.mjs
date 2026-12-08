@@ -57,15 +57,16 @@ try {
     const responseText = await response.text();
     try {
       created = JSON.parse(responseText);
-      if (response.ok || response.status < 500) break;
+      if (response.status === 201 && created?.ok === true) break;
       lastResponse = "HTTP " + response.status + " " + responseText.slice(0, 220);
       created = undefined;
+      if (response.status !== 401 && response.status < 500) break;
     } catch {
       lastResponse = "HTTP " + response.status + " " + (response.headers.get("content-type") || "") + " " + responseText.slice(0, 220);
     }
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await new Promise(resolve => setTimeout(resolve, 2000));
   }
-  if (!created) throw new Error("Subscription endpoint did not return JSON after retries: " + lastResponse);
+  if (!created) throw new Error("Subscription endpoint did not return a successful JSON creation response after retries: " + lastResponse);
   assert.equal(response.status, 201, "subscription creation must return 201: " + JSON.stringify(created));
   assert.equal(created.ok, true);
   assert.equal(created.subscription.quota_bytes, expectedQuota);
