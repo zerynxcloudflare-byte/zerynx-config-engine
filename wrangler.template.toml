@@ -1,7 +1,6 @@
 name = "zerynx-config-final"
 main = "src/index.ts"
 compatibility_date = "2026-12-08"
-compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 minify = true
 keep_vars = true
