@@ -118,6 +118,11 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
   };
 
   const flushUsage = (force = false): Promise<void> => {
+    // Avoid creating a Promise-chain task for every small WebSocket frame.
+    // Usage is persisted only at the 8 MiB threshold or on shutdown.
+    if (!force && (!usage || closed || (uploaded - committedUpload) + (downloaded - committedDownload) < RESERVATION_CHUNK_BYTES)) {
+      return Promise.resolve();
+    }
     const run = async (): Promise<void> => {
       if (!usage || closed) return;
       const pendingUpload = uploaded - committedUpload;
@@ -187,7 +192,7 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
           await shutdown(4003, "quota exceeded");
           break;
         }
-        await flushUsage(false);
+        if ((uploaded - committedUpload) + (downloaded - committedDownload) >= RESERVATION_CHUNK_BYTES) await flushUsage(false);
       }
     } catch (error) {
       if (!closed) console.error("ZERYNX_VLESS_DOWNLOAD_FAILURE", error instanceof Error ? error.message : "unknown");
@@ -246,7 +251,6 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
 
         stage = "start_tcp_download_pump";
         void startDownloadPump();
-        await flushUsage(false);
         stage = "active_tunnel";
       } else {
         if (!writer) throw new Error("VLESS_UPSTREAM_NOT_READY");
@@ -261,7 +265,7 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
           await shutdown(4003, "quota exceeded");
           return;
         }
-        await flushUsage(false);
+        if ((uploaded - committedUpload) + (downloaded - committedDownload) >= RESERVATION_CHUNK_BYTES) await flushUsage(false);
       }
     }).catch(async (error) => {
       console.error("ZERYNX_VLESS_SESSION_FAILURE", JSON.stringify({
