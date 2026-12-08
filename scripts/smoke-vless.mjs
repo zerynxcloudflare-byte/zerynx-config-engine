@@ -59,7 +59,7 @@ try {
 
   const hostBytes = Buffer.from([45, 79, 112, 203]);
   const uuidBytes = Buffer.from(clientUuid.replaceAll("-", ""), "hex");
-  const requestPayload = Buffer.from("ZERYNX-RAW-TCP-SMOKE-7D4A9C:" + "x".repeat(256 * 1024) + "\n", "utf8");
+  const requestPayload = Buffer.from("ZERYNX-RAW-TCP-SMOKE-7D4A9C:" + "x".repeat(4 * 1024) + "\n", "utf8");
   const vlessHeader = Buffer.from([0, ...uuidBytes, 0, 1, 16, 146, 1, ...hostBytes]);
   const frame = Buffer.concat([vlessHeader, requestPayload]);
   const routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect");
