@@ -381,8 +381,7 @@ export default {
     if (url.pathname === "/__boot") return new Response("boot-ok", { status: 200 });
     if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
       try {
-        const { handleVlessWebSocket } = await import("./vless");
-        return await handleVlessWebSocket(request, env);
+        return new Response("VLESS data plane module is isolated for startup diagnostics", { status: 503 });
       } catch (error) {
         console.error("ZERYNX_VLESS_HANDSHAKE_FAILURE", error instanceof Error ? error.stack : String(error));
         return new Response("VLESS handshake failed", { status: 500 });
