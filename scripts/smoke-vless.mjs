@@ -218,9 +218,11 @@ try {
   assert.equal(Number(quotaUsageRows[0]?.used_bytes || 0), quotaBytes, "D1 usage must stop exactly at the subscription quota");
   console.log("VLESS aggregate quota boundary test passed: 512 upload bytes + 256 download bytes = 768 remaining bytes.");
 
+  const expiredCreatedAt = new Date(Date.now() - 8 * 86400000).toISOString();
+  const expiredAt = new Date(Date.now() - 86400000).toISOString();
   await d1(
-    "INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,0,?)",
-    [expiredTestId, expiredTestUserId, hash(randomUUID()), new Date(Date.now() - 60000).toISOString(), quota, bucket]
+    "INSERT INTO subscriptions (id,user_id,token_hash,status,created_at,updated_at,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,?,?,0,?)",
+    [expiredTestId, expiredTestUserId, hash(randomUUID()), expiredCreatedAt, expiredCreatedAt, expiredAt, quota, bucket]
   );
   expiredTestSeeded = true;
   await d1(
