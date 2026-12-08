@@ -112,7 +112,12 @@ jobs:
           const body = await response.text();
           console.log('Clean Worker probe:', response.status, body);
           assert.equal(response.status, 200);
-          assert.equal(body, 'ZERYNX_MINIMAL_WORKER_OK');
+          const data = JSON.parse(body);
+          assert.equal(data.ok, true);
+          for (const key of ['request', 'env_present', 'db', 'rate_limit', 'bot_state', 'allowed_origins']) {
+            assert.equal(data.result[key].ok, true, key + ' probe failed: ' + JSON.stringify(data.result[key]));
+          }
+          assert.equal(data.result.env_present.value, true);
           NODE
 
       - name: Test subscription issuance and subscription-link retrieval
