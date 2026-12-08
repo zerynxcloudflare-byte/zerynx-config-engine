@@ -163,9 +163,11 @@ try {
   const roundTripMs = Date.now() - startedAt;
   assert.deepEqual(response, requestPayload, "TCP tunnel must echo all 1 MiB byte-for-byte");
   await new Promise((resolve) => setTimeout(resolve, 1200));
-  const usageRows = await d1("SELECT used_bytes FROM subscriptions WHERE id=? LIMIT 1", [id]);
+  const usageRows = await d1("SELECT used_bytes,upload_bytes,download_bytes FROM subscriptions WHERE id=? LIMIT 1", [id]);
   const meteredBytes = Number(usageRows[0]?.used_bytes || 0);
   assert.equal(meteredBytes, requestPayload.length * 2, "D1 metering must exactly equal the upload plus download payload bytes");
+  assert.equal(Number(usageRows[0]?.upload_bytes || 0), requestPayload.length, "directional upload counter must match the exact TCP payload");
+  assert.equal(Number(usageRows[0]?.download_bytes || 0), requestPayload.length, "directional download counter must match the exact TCP echo");
   const effectiveMbps = (requestPayload.length * 2 * 8) / (roundTripMs * 1000);
   console.log(JSON.stringify({
     test: "VLESS WebSocket/TCP end-to-end",
@@ -231,8 +233,10 @@ try {
     });
   });
   assert.deepEqual(quotaEcho, quotaPayload.subarray(0, 256), "VLESS must stop forwarding exactly when the remaining aggregate quota is consumed");
-  const quotaUsageRows = await d1("SELECT used_bytes FROM subscriptions WHERE id=? LIMIT 1", [quotaTestId]);
+  const quotaUsageRows = await d1("SELECT used_bytes,upload_bytes,download_bytes FROM subscriptions WHERE id=? LIMIT 1", [quotaTestId]);
   assert.equal(Number(quotaUsageRows[0]?.used_bytes || 0), quotaBytes, "D1 usage must stop exactly at the subscription quota");
+  assert.equal(Number(quotaUsageRows[0]?.upload_bytes || 0), 512, "quota-boundary upload counter must be exact");
+  assert.equal(Number(quotaUsageRows[0]?.download_bytes || 0), 256, "quota-boundary download counter must be exact");
   console.log("VLESS aggregate quota boundary test passed: 512 upload bytes + 256 download bytes = 768 remaining bytes.");
 
   const expiredCreatedAt = new Date(Date.now() - 8 * 86400000).toISOString();
