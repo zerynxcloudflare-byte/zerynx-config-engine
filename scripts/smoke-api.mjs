@@ -26,6 +26,7 @@ async function d1(sql, params = []) {
 }
 
 let subscriptionId = "";
+let publicSubscriptionId = "";
 try {
   const capacityResponse = await fetch(base + "/api/v1/capacity");
   const capacity = await capacityResponse.json();
@@ -94,13 +95,43 @@ try {
   assert.ok(details.subscription.seconds_remaining > 6 * 86400);
   assert.equal(details.subscription.configs.length, 1);
   assert.equal(details.subscription.configs[0].uri, created.config_uri);
-  console.log("Subscription creation, seven-day expiry, quota, generated VLESS URI and subscription-link lookup passed.");
+
+  const publicPlan = capacity.plans.find((plan) => plan.country_code === "GB");
+  if (!publicPlan || publicPlan.availability !== "available") throw new Error("50GB public Config Center plan is not available for smoke test");
+  const publicResponse = await fetch(base + "/api/v1/configs/create", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cache-control": "no-cache" },
+    body: JSON.stringify({ plan_code: "50GB" }),
+    signal: AbortSignal.timeout(10000)
+  });
+  const publicText = await publicResponse.text();
+  let publicCreated;
+  try { publicCreated = JSON.parse(publicText); }
+  catch { throw new Error("Public Config Center endpoint returned non-JSON: HTTP " + publicResponse.status + " " + publicText.slice(0, 220)); }
+  assert.equal(publicResponse.status, 201, "public config creation must return 201: " + JSON.stringify(publicCreated));
+  assert.equal(publicCreated.ok, true);
+  assert.equal(publicCreated.subscription.quota_bytes, 50 * 1024 ** 3);
+  assert.equal(publicCreated.subscription.validity_days, 7);
+  assert.ok(publicCreated.subscription_url.startsWith("https://zerynxit.github.io/subscription.html?token="));
+  assert.ok(publicCreated.config_uri.startsWith("vless://"));
+  assert.ok(publicCreated.config_uri.includes("@" + workerHost + ":443"));
+  const publicTokenHash = createHash("sha256").update(publicCreated.token).digest("hex");
+  const publicRows = await d1("SELECT id FROM subscriptions WHERE token_hash=? LIMIT 1", [publicTokenHash]);
+  assert.equal(publicRows.length, 1);
+  publicSubscriptionId = String(publicRows[0].id);
+  const publicToken = new URL(publicCreated.subscription_url).searchParams.get("token");
+  const publicDetailsResponse = await fetch(base + "/api/v1/subscriptions/" + publicToken);
+  const publicDetails = await publicDetailsResponse.json();
+  assert.equal(publicDetailsResponse.status, 200);
+  assert.equal(publicDetails.subscription.quota_bytes, 50 * 1024 ** 3);
+  assert.equal(publicDetails.subscription.configs[0].uri, publicCreated.config_uri);
+  console.log("Admin 100GB subscription, public 50GB Config Center creation, seven-day expiry, quotas and subscription-link retrieval passed.");
 } finally {
-  if (subscriptionId) {
-    await d1("DELETE FROM usage_events WHERE subscription_id=?", [subscriptionId]);
-    await d1("DELETE FROM config_profiles WHERE subscription_id=?", [subscriptionId]);
-    await d1("DELETE FROM client_credentials WHERE subscription_id=?", [subscriptionId]);
-    await d1("DELETE FROM audit_events WHERE subject_id=?", [subscriptionId]);
-    await d1("DELETE FROM subscriptions WHERE id=?", [subscriptionId]);
+  for (const id of [subscriptionId, publicSubscriptionId].filter(Boolean)) {
+    await d1("DELETE FROM usage_events WHERE subscription_id=?", [id]);
+    await d1("DELETE FROM config_profiles WHERE subscription_id=?", [id]);
+    await d1("DELETE FROM client_credentials WHERE subscription_id=?", [id]);
+    await d1("DELETE FROM audit_events WHERE subject_id=?", [id]);
+    await d1("DELETE FROM subscriptions WHERE id=?", [id]);
   }
 }
