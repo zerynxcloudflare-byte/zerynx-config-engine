@@ -16,3 +16,16 @@ test("VIP can grant unlimited quota and unlimited expiry",()=>{const db=makeDb()
 test("VIP expiry-only keeps selected quota and skips seven-day expiry",()=>{const db=makeDb();insertSubscription(db,"vip-expiry","TR",{unlimited:true});const row=db.prepare("SELECT quota_bytes,unlimited_expiry FROM subscriptions WHERE id='vip-expiry'").get();assert.equal(Number(row.quota_bytes),plans.TR.quota);assert.equal(Number(row.unlimited_expiry),1);db.close();});
 test("normal subscriptions use a seven-day expiry",()=>{const db=makeDb();insertSubscription(db,"normal-seven","GB");const row=db.prepare("SELECT created_at,expires_at,unlimited_expiry FROM subscriptions WHERE id='normal-seven'").get();assert.equal(Number(row.unlimited_expiry),0);assert.ok(Math.abs((Date.parse(row.expires_at)-Date.parse(row.created_at))-7*86400000)<1000);db.close();});
 test("a subscription cannot contain more than eight enabled or disabled profiles",()=>{const db=makeDb();insertSubscription(db,"profile-limit","GB");const insert=db.prepare("INSERT INTO config_profiles (id,subscription_id,protocol,display_name,config_uri) VALUES (?,?,'vless',?,?)");for(let i=0;i<8;i++)insert.run("profile-"+i,"profile-limit","Profile "+i,"vless://placeholder-"+i);assert.throws(()=>insert.run("profile-8","profile-limit","Profile 8","vless://placeholder-8"),/MAX_EIGHT_CONFIG_PROFILES/);db.close();});
+
+test("US and TR issuance preserve the legacy DE/GB country_code constraint",()=>{
+  const source=readFileSync(resolve(root,"src/index.ts"),"utf8");
+  assert.match(source,/const countryCode=serverCode==="DE"\?"DE":"GB"/);
+  const db=makeDb();
+  for(const server of ["US","TR"]){
+    insertSubscription(db,"legacy-map-"+server,server);
+    const row=db.prepare("SELECT country_code,server_code FROM subscriptions WHERE id=?").get("legacy-map-"+server);
+    assert.equal(row.country_code,"GB");
+    assert.equal(row.server_code,server);
+  }
+  db.close();
+});
