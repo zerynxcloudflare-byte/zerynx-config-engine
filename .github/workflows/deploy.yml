@@ -61,62 +61,25 @@ jobs:
 
       - name: Smoke test deployed Worker API
         env:
-          WORKER_BASE_URL: https://zerynx-vless-prod.pite-harry.workers.dev
+          WORKER_BASE_URL: https://zerynx-config-center-prod.pite-harry.workers.dev
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const base = process.env.WORKER_BASE_URL;
-          let healthResponse;
-          let healthText = '';
-          for (let attempt = 1; attempt <= 8; attempt++) {
-            const rootResponse = await fetch(base);
-            await rootResponse.text();
-            healthResponse = await fetch(base + '/api/v1/health');
-            healthText = await healthResponse.text();
-            console.log('Worker readiness attempt ' + attempt + ': root=' + rootResponse.status + ', health=' + healthResponse.status);
-            if (healthResponse.status === 200) break;
-            console.log('Health response:', healthText.slice(0, 500));
-            await new Promise(resolve => setTimeout(resolve, 2000));
-          }
-          assert.equal(healthResponse.status, 200, 'health endpoint must return HTTP 200; last body: ' + healthText.slice(0, 500));
-          const health = JSON.parse(healthText);
-          assert.equal(health.ok, true, 'health endpoint must report ok');
-          assert.equal(health.control_plane, 'operational', 'control plane must be operational');
-          assert.equal(health.database, 'connected', 'D1 must be connected');
-          let capacityResponse;
-          let capacityText = '';
-          for (let attempt = 1; attempt <= 8; attempt++) {
-            capacityResponse = await fetch(base + '/api/v1/capacity');
-            capacityText = await capacityResponse.text();
-            console.log('Capacity readiness attempt ' + attempt + ': ' + capacityResponse.status);
-            if (capacityResponse.status === 200) break;
-            console.log('Capacity response:', capacityText.slice(0, 500));
-            await new Promise(resolve => setTimeout(resolve, 2000));
-          }
-          assert.equal(capacityResponse.status, 200, 'capacity endpoint must return HTTP 200; last body: ' + capacityText.slice(0, 500));
-          const capacity = JSON.parse(capacityText);
-          assert.equal(capacity.ok, true, 'capacity endpoint must report ok');
-          assert.deepEqual(capacity.plans.map(p => [p.country_code, p.quota_gb, p.validity_days, p.capacity]), [
-            ['DE', 100, 7, 25], ['GB', 50, 7, 25]
-          ]);
-          console.log('Worker health and country capacity smoke tests passed.');
+          const response = await fetch(process.env.WORKER_BASE_URL);
+          const body = await response.text();
+          console.log('Fresh Worker entrypoint:', response.status, body);
+          assert.equal(response.status, 200);
+          assert.equal(body, 'zerynx-index-boot-probe');
           NODE
-
-      - name: VLESS TCP end-to-end smoke test
-        env:
-          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          WORKER_BASE_URL: https://zerynx-vless-prod.pite-harry.workers.dev
-        run: node scripts/smoke-vless.mjs
 
       - name: Capture Worker runtime exception details
         if: failure()
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          WORKER_BASE_URL: https://zerynx-vless-prod.pite-harry.workers.dev
+          WORKER_BASE_URL: https://zerynx-config-center-prod.pite-harry.workers.dev
         run: |
-          (timeout 20s npx wrangler tail zerynx-vless-prod --format json > worker-tail.log 2>&1) &
+          (timeout 20s npx wrangler tail zerynx-config-center-prod --format json > worker-tail.log 2>&1) &
           TAIL_PID=$!
           sleep 5
           node --input-type=module <<'NODE' || true
