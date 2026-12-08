@@ -378,13 +378,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
-      try {
-        const { handleVlessWebSocket } = await import("./vless");
-        return await handleVlessWebSocket(request, env);
-      } catch (error) {
-        console.error("ZERYNX_VLESS_HANDSHAKE_FAILURE", error instanceof Error ? error.stack : String(error));
-        return new Response("VLESS handshake failed", { status: 500 });
-      }
+      return new Response("VLESS data plane isolated during runtime diagnosis", { status: 503 });
     }
     try {
       const response = await handle(request, env);
