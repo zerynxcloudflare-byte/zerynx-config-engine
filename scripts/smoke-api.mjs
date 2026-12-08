@@ -104,7 +104,7 @@ try {
   const initialUserinfo = feedResponse.headers.get("subscription-userinfo") || "";
   assert.match(initialUserinfo, /upload=0/);
   assert.match(initialUserinfo, /download=0/);
-  assert.match(initialUserinfo, /total=536870912000/);
+  assert.ok(initialUserinfo.includes("total=" + expectedQuota), "subscription feed total must match the selected plan quota");
   const feedText = Buffer.from(await feedResponse.text(), "base64").toString("utf8").trim().split(/\r?\n/);
   assert.equal(feedText.length, 8, "client subscription must contain eight VLESS profiles");
   assert.ok(feedText.every(uri => uri.startsWith("vless://")), "every feed line must be a VLESS URI");
