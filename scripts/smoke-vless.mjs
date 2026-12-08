@@ -67,12 +67,12 @@ try {
   assert.equal(routeProbe.status, 426, "VLESS route must require WebSocket upgrade");
   const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect";
 
+  let startedAt = 0;
   const responseText = await new Promise((resolve, reject) => {
     const ws = new WebSocket(socketUrl);
     ws.binaryType = "arraybuffer";
     let receivedProtocolHeader = false;
     let response = Buffer.alloc(0);
-    let startedAt = 0;
     const timer = setTimeout(() => {
       try { ws.close(); } catch {}
       reject(new Error("VLESS TCP tunnel timed out"));
