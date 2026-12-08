@@ -383,16 +383,17 @@ export default {
         return new Response("VLESS data plane is isolated for runtime verification", { status: 503 });
       }
       const response = await handle(request, env);
-      const headers = new Headers(response.headers);
-      for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
-      headers.set("x-content-type-options", "nosniff");
-      headers.set("referrer-policy", "no-referrer");
-      headers.set("x-frame-options", "DENY");
-      headers.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
-      return new Response(response.body, { status: response.status, headers });
+      for (const [key, value] of Object.entries(corsHeaders(request, env))) response.headers.set(key, value);
+      response.headers.set("x-content-type-options", "nosniff");
+      response.headers.set("referrer-policy", "no-referrer");
+      response.headers.set("x-frame-options", "DENY");
+      response.headers.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+      return response;
     } catch (error) {
       console.error("ZERYNX_REQUEST_FAILURE", error instanceof Error ? error.stack : String(error));
-      return json({ ok: false, error: "INTERNAL_ERROR" }, 500, corsHeaders(request, env));
+      const response = json({ ok: false, error: "INTERNAL_ERROR" }, 500);
+      for (const [key, value] of Object.entries(corsHeaders(request, env))) response.headers.set(key, value);
+      return response;
     }
   }
 };
