@@ -1,4 +1,5 @@
 import { handleVlessWebSocket } from "./vless";
+console.log("ZERYNX_CONFIG_ENGINE_MODULE_LOADED");
 
 interface Env {
   DB?: D1Database;
@@ -378,6 +379,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    console.log("ZERYNX_FETCH_START", request.method, url.pathname);
     if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
       try {
         return await handleVlessWebSocket(request, env);
@@ -388,6 +390,7 @@ export default {
     }
     try {
       const response = await handle(request, env);
+      console.log("ZERYNX_FETCH_HANDLED", response.status, url.pathname);
       const headers = new Headers(response.headers);
       for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
       headers.set("x-content-type-options", "nosniff");
@@ -397,7 +400,7 @@ export default {
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     } catch (error) {
       const incident = crypto.randomUUID();
-      console.error("ZERYNX_REQUEST_FAILURE", { incident, message: error instanceof Error ? error.stack : "unknown" });
+      console.error("ZERYNX_REQUEST_FAILURE", { incident, message: error instanceof Error ? error.stack : String(error) });
       return json({ ok: false, error: "INTERNAL_ERROR", incident }, 500, corsHeaders(request, env));
     }
   },
