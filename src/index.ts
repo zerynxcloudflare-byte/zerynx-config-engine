@@ -83,7 +83,10 @@ async function health(env: Env): Promise<Response> {
     return json({
       ok: true,
       service: "ZERYNX Config Engine",
-      status: "operational",
+      status: "control_plane_operational",
+      control_plane: "operational",
+      data_plane: "not_connected",
+      config_generation: "disabled_until_real_provisioner",
       database: "connected",
       timestamp: new Date().toISOString()
     });
@@ -169,8 +172,8 @@ async function capacity(env: Env): Promise<Response> {
       ok: true,
       checked_at: now,
       plans: [
-        { country_code: "DE", quota_gb: 100, validity_days: 7, capacity: 25, active_accounts: counts.get("DE") || 0 },
-        { country_code: "GB", quota_gb: 50, validity_days: 7, capacity: 25, active_accounts: counts.get("GB") || 0 }
+        { country_code: "DE", quota_gb: 100, validity_days: 7, capacity: 25, active_accounts: counts.get("DE") || 0, issuance_enabled: false, availability: "provisioning_required" },
+        { country_code: "GB", quota_gb: 50, validity_days: 7, capacity: 25, active_accounts: counts.get("GB") || 0, issuance_enabled: false, availability: "provisioning_required" }
       ]
     });
   } catch {
