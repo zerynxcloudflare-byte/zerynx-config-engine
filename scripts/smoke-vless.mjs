@@ -39,7 +39,7 @@ let seeded = false;
 
 try {
   const capacityRows = await d1(
-    "SELECT country_code, COUNT(*) AS active_count FROM subscriptions WHERE status='active' AND expires_at>? GROUP BY country_code",
+    "SELECT country_code, COUNT(*) AS active_count FROM subscriptions WHERE status='active' AND expires_at>? AND (quota_bytes IS NULL OR used_bytes<quota_bytes) GROUP BY country_code",
     [now.toISOString()]
   );
   const counts = Object.fromEntries(capacityRows.map((row) => [row.country_code, Number(row.active_count)]));
