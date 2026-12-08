@@ -101,7 +101,7 @@ try {
   assert.equal(token, created.token);
   const feedResponse = await fetch(created.subscription_feed_url, { cache: "no-store" });
   assert.equal(feedResponse.status, 200, "client subscription feed must be available");
-  const feedText = Buffer.from(await feedResponse.text(), "base64").toString("utf8").trim().split(/\\r?\\n/);
+  const feedText = Buffer.from(await feedResponse.text(), "base64").toString("utf8").trim().split(/\r?\n/);
   assert.equal(feedText.length, 8, "client subscription must contain eight VLESS profiles");
   assert.ok(feedText.every(uri => uri.startsWith("vless://")), "every feed line must be a VLESS URI");
   const detailsResponse = await fetch(base + "/api/v1/subscriptions/" + token);
@@ -134,7 +134,11 @@ try {
   assert.equal(publicResponse.status, 201, "public config creation must return 201: " + JSON.stringify(publicCreated));
   assert.equal(publicResponse.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
   assert.equal(publicCreated.ok, true);
-  assert.equal(publicCreated.subscription.quota_bytes, 50 * 1024 ** 3);\n  assert.equal(publicCreated.config_count, 8);\n  const publicFeed = await fetch(publicCreated.subscription_feed_url, { cache: "no-store" });\n  assert.equal(publicFeed.status, 200);\n  assert.equal(Buffer.from(await publicFeed.text(), "base64").toString("utf8").trim().split(/\\r?\\n/).length, 8);
+  assert.equal(publicCreated.subscription.quota_bytes, 50 * 1024 ** 3);
+  assert.equal(publicCreated.config_count, 8);
+  const publicFeed = await fetch(publicCreated.subscription_feed_url, { cache: "no-store" });
+  assert.equal(publicFeed.status, 200);
+  assert.equal(Buffer.from(await publicFeed.text(), "base64").toString("utf8").trim().split(/\\r?\\n/).length, 8);
   assert.equal(publicCreated.subscription.validity_days, 7);
   assert.ok(publicCreated.subscription_url.startsWith("https://zerynxit.github.io/subscription.html?token="));
   assert.ok(publicCreated.config_uri.startsWith("vless://"));
