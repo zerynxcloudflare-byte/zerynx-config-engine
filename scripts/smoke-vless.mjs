@@ -49,17 +49,20 @@ let expiredTestSeeded = false;
 
 try {
   const capacityRows = await d1(
-    "SELECT country_code, COUNT(*) AS active_count FROM subscriptions WHERE status='active' AND expires_at>? AND (quota_bytes IS NULL OR used_bytes<quota_bytes) GROUP BY country_code",
+    "SELECT server_code, COUNT(*) AS active_count FROM subscriptions WHERE status='active' AND expires_at>? AND (quota_bytes IS NULL OR used_bytes<quota_bytes) GROUP BY server_code",
     [now.toISOString()]
   );
-  const counts = Object.fromEntries(capacityRows.map((row) => [row.country_code, Number(row.active_count)]));
-  const bucket = ["DE", "GB"].find((code) => (counts[code] || 0) < 25);
-  if (!bucket) throw new Error("No free subscription slot is available for the isolated TCP smoke test");
-  const quota = bucket === "DE" ? 107374182400 : 53687091200;
+  const counts = Object.fromEntries(capacityRows.map((row) => [row.server_code, Number(row.active_count)]));
+  const limits = { DE: 2, GB: 5, US: 10, TR: 20 };
+  const quotas = { DE: 500 * 1024 ** 3, GB: 50 * 1024 ** 3, US: 30 * 1024 ** 3, TR: 15 * 1024 ** 3 };
+  const bucket = Object.keys(limits).find((code) => (counts[code] || 0) < limits[code]);
+  if (!bucket) throw new Error("No free server slot is available for the isolated TCP smoke test");
+  const quota = quotas[bucket];
+  const countryCode = bucket === "DE" ? "DE" : "GB";
 
   await d1(
-    "INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,0,?)",
-    [id, userId, tokenHash, expiresAt, quota, bucket]
+    "INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code,server_code) VALUES (?,?,?,'active',?,?,0,?,?)",
+    [id, userId, tokenHash, expiresAt, quota, countryCode, bucket]
   );
   seeded = true;
   await d1(
@@ -159,8 +162,8 @@ try {
   const quotaBytes = quota;
   const remainingBytes = 768;
   await d1(
-    "INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,?,?)",
-    [quotaTestId, quotaTestUserId, hash(randomUUID()), expiresAt, quotaBytes, quotaBytes - remainingBytes, bucket]
+    "INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code,server_code) VALUES (?,?,?,'active',?,?,?,?,?)",
+    [quotaTestId, quotaTestUserId, hash(randomUUID()), expiresAt, quotaBytes, quotaBytes - remainingBytes, countryCode, bucket]
   );
   quotaTestSeeded = true;
   await d1(
@@ -219,8 +222,8 @@ try {
   const expiredCreatedAt = new Date(Date.now() - 8 * 86400000).toISOString();
   const expiredAt = new Date(Date.now() - 86400000).toISOString();
   await d1(
-    "INSERT INTO subscriptions (id,user_id,token_hash,status,created_at,updated_at,expires_at,quota_bytes,used_bytes,country_code) VALUES (?,?,?,'active',?,?,?,?,0,?)",
-    [expiredTestId, expiredTestUserId, hash(randomUUID()), expiredCreatedAt, expiredCreatedAt, expiredAt, quota, bucket]
+    "INSERT INTO subscriptions (id,user_id,token_hash,status,created_at,updated_at,expires_at,quota_bytes,used_bytes,country_code,server_code) VALUES (?,?,?,'active',?,?,?,?,0,?,?)",
+    [expiredTestId, expiredTestUserId, hash(randomUUID()), expiredCreatedAt, expiredCreatedAt, expiredAt, quota, countryCode, bucket]
   );
   expiredTestSeeded = true;
   await d1(
