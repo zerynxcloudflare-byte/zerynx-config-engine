@@ -382,7 +382,7 @@ export default {
       if (normalizedPath === "/api/v1/connect") {
         console.log("ZERYNX_CONNECT_DISPATCH", JSON.stringify({ method: request.method, path: normalizedPath, upgrade: request.headers.get("Upgrade") }));
       }
-      if (normalizedPath === "/api/v1/connect" && request.method === "GET") {
+      if (normalizedPath === "/api/v1/connect") {
         const { handleVlessWebSocket } = await import("./vless");
         return await handleVlessWebSocket(request, env);
       }
