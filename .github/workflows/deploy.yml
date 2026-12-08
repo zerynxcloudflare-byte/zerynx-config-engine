@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: zerynx-clean-probe-2026uction
+  group: zerynx-config-engine-production
   cancel-in-progress: false
 
 jobs:
@@ -47,7 +47,6 @@ jobs:
         run: node scripts/clear-obsolete-schedules.mjs
 
       - name: Apply D1 migrations
-        if: false
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
@@ -57,7 +56,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-        run: npx wrangler deploy --config wrangler.probe.toml
+        run: npx wrangler deploy --config wrangler.toml
 
       - name: Verify and enable the production workers.dev route
         env:
@@ -80,17 +79,16 @@ jobs:
             return data.result;
           }
           const account = await api('/workers/subdomain');
-          const scriptPath = '/workers/scripts/zerynx-clean-probe-2026/subdomain';
+          const scriptPath = '/workers/scripts/zerynx-config-engine-prod/subdomain';
           let script = await api(scriptPath);
           if (!script.enabled) script = await api(scriptPath, 'POST', { enabled: true, previews_enabled: false });
           if (!script.enabled) throw new Error('Production Worker workers.dev route is disabled');
-          const workerBase = 'https://zerynx-clean-probe-2026.' + account.subdomain + '.workers.dev';
+          const workerBase = 'https://zerynx-config-engine-prod.' + account.subdomain + '.workers.dev';
           appendFileSync(process.env.GITHUB_ENV, 'WORKER_BASE_URL=' + workerBase + '\n');
           console.log(JSON.stringify({ account_subdomain: account.subdomain, script_workers_dev_enabled: script.enabled, worker_base: workerBase }));
           NODE
 
       - name: Configure optional Worker secrets
-        if: false
         env:
           WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
           WORKER_USAGE_INGEST_TOKEN: ${{ secrets.WORKER_USAGE_INGEST_TOKEN }}
@@ -104,15 +102,31 @@ jobs:
             printf '%s' "$WORKER_USAGE_INGEST_TOKEN" | npx wrangler secret put USAGE_INGEST_TOKEN --config wrangler.toml
           fi
 
-      - name: Smoke test Worker request argument
+      - name: Smoke test production control plane and D1
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          const response = await fetch(process.env.WORKER_BASE_URL, { signal: AbortSignal.timeout(10000) });
-          const body = await response.text();
-          console.log('Worker request probe:', response.status, body);
-          assert.equal(response.status, 200);
-          assert.ok(body.startsWith('https://'));
+          const base = process.env.WORKER_BASE_URL;
+          const request = async (url) => {
+            const response = await fetch(url, { headers: { "x-zerynx-debug": "1" }, signal: AbortSignal.timeout(10000) });
+            return { response, body: await response.text() };
+          };
+          const root = await request(base);
+          assert.equal(root.response.status, 200, 'Worker root: ' + root.body.slice(0, 250));
+          const health = await request(base + '/api/v1/health');
+          assert.equal(health.response.status, 200, 'health endpoint: ' + health.body.slice(0, 300));
+          const healthData = JSON.parse(health.body);
+          assert.equal(healthData.ok, true);
+          assert.equal(healthData.control_plane, 'operational');
+          assert.equal(healthData.database, 'connected');
+          const capacity = await request(base + '/api/v1/capacity');
+          assert.equal(capacity.response.status, 200, 'capacity endpoint: ' + capacity.body.slice(0, 300));
+          const capacityData = JSON.parse(capacity.body);
+          assert.equal(capacityData.ok, true);
+          assert.deepEqual(capacityData.plans.map(p => [p.country_code, p.quota_gb, p.validity_days, p.capacity]), [
+            ['DE', 100, 7, 25], ['GB', 50, 7, 25]
+          ]);
+          console.log('Production Worker root, D1 health and capacity checks passed.');
           NODE
 
       - name: Test subscription issuance and subscription-link retrieval
@@ -120,7 +134,6 @@ jobs:
           WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-        if: false
         run: node scripts/smoke-api.mjs
 
       - name: Test VLESS WebSocket and real TCP data transfer
@@ -128,17 +141,7 @@ jobs:
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-        run: |
-          (timeout 30s npx wrangler tail zerynx-clean-probe-2026 --format pretty > worker-vless-tail.log 2>&1) &
-          TAIL_PID=$!
-          sleep 4
-          set +e
-          node scripts/smoke-vless.mjs
-          TEST_STATUS=$?
-          sleep 2
-          kill "$TAIL_PID" 2>/dev/null || true
-          cat worker-vless-tail.log || true
-          exit "$TEST_STATUS"
+        run: node scripts/smoke-vless.mjs
 
       - name: Capture Worker runtime exception details
         if: failure()
@@ -146,25 +149,26 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
         run: |
-          (timeout 30s npx wrangler tail zerynx-clean-probe-2026 --format pretty > worker-tail.log 2>&1) &
+          (timeout 20s npx wrangler tail zerynx-config-engine-prod --format pretty > worker-tail.log 2>&1) &
           TAIL_PID=$!
-          sleep 8
+          sleep 4
           node --input-type=module <<'NODE' || true
           const base = process.env.WORKER_BASE_URL;
           for (const path of ['/', '/api/v1/health', '/api/v1/capacity']) {
             const response = await fetch(base + path, { headers: { "x-zerynx-debug": "1" }, signal: AbortSignal.timeout(8000) });
             const body = await response.text();
+            const start = body.indexOf("<title>");
+            const end = body.indexOf("</title>", start);
             console.log('Diagnostic response:', JSON.stringify({
               path,
               status: response.status,
-              title: (() => { const start = body.indexOf("<title>"); const end = body.indexOf("</title>", start); return start >= 0 && end > start ? body.slice(start + 7, end) : null; })(),
-              cloudflareError: body.match(/Error [0-9]{3,4}/)?.[0] || null,
+              title: start >= 0 && end > start ? body.slice(start + 7, end) : null,
               ray: response.headers.get('cf-ray'),
               contentType: response.headers.get('content-type')
             }));
           }
           NODE
-          sleep 8
+          sleep 4
           kill "$TAIL_PID" 2>/dev/null || true
           cat worker-tail.log || true
 
