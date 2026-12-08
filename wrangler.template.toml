@@ -1,4 +1,4 @@
-name = "zerynx-vless-prod"
+name = "zerynx-config-center-prod"
 main = "src/index.ts"
 compatibility_date = "2026-12-08"
 workers_dev = true
