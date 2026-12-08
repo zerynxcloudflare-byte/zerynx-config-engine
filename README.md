@@ -111,3 +111,8 @@ Local development uses `wrangler.toml`; production deployment uses the generated
 ## Important production boundary
 
 The current repository is a hardened control-plane foundation. It is not yet a production VPN service: no Cloudflare-native protocol relay, client configuration issuer or authoritative traffic meter is connected. The create-config route intentionally refuses to return fake or non-working configurations. The target architecture is Cloudflare-first and does not assume a separate VPS; however, supported TCP/UDP transports, egress behavior, and country-exit claims must be validated against Cloudflare runtime limits before public launch. The database enforces a maximum of 25 active subscriptions per country, fixed quotas (DE 100 GiB, GB 50 GiB), seven-day validity, and no more than eight profiles per subscription. The public capacity endpoint reports plan availability but does not enable issuance.
+
+
+## Runtime verification
+
+Production deployment is gated by independent Worker startup, D1 binding, subscription lifecycle, and VLESS WebSocket/TCP echo checks. A configuration is considered usable only after the deployed Worker completes the end-to-end tunnel test and confirms byte accounting.
