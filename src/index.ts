@@ -378,7 +378,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
       const url = new URL(request.url);
-      if (url.pathname.replace(/\\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
+      if (url.pathname.replace(/\/+$/, "") === "/api/v1/connect" && request.method === "GET") {
         const { handleVlessWebSocket } = await import("./vless");
         return await handleVlessWebSocket(request, env);
       }
