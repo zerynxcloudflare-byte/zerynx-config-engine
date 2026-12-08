@@ -276,15 +276,6 @@ async function createSubscription(request: Request, env: Env): Promise<Response>
   return issueSubscription(request, env, planCode);
 }
 
-async function createPublicSubscription(request: Request, env: Env): Promise<Response> {
-  const body = await readJson(request, env);
-  if (!body) return json({ ok: false, error: "INVALID_JSON_OR_BODY_TOO_LARGE" }, 400);
-  const planCode = body.plan_code === "50GB" ? "50GB" : body.plan_code === "100GB" ? "100GB" : "";
-  if (!planCode) return json({ ok: false, error: "INVALID_PLAN", allowed: ["100GB", "50GB"] }, 400);
-  const limited = await enforceRateLimit(request, env, "public-config-create", 1, 604800);
-  if (limited) return limited;
-  return issueSubscription(request, env, planCode);
-}
 
 async function subscription(request: Request, env: Env, token: string): Promise<Response> {
   const db = dbUnavailable(env);
@@ -387,6 +378,16 @@ async function enforceRateLimit(request: Request, env: Env, bucket: string, limi
   }
   await env.RATE_LIMIT.put(key, String(current + 1), { expirationTtl: windowSeconds + 5 });
   return null;
+}
+
+async function createPublicSubscription(request: Request, env: Env): Promise<Response> {
+  const body = await readJson(request, env);
+  if (!body) return json({ ok: false, error: "INVALID_JSON_OR_BODY_TOO_LARGE" }, 400);
+  const planCode = body.plan_code === "50GB" ? "50GB" : body.plan_code === "100GB" ? "100GB" : "";
+  if (!planCode) return json({ ok: false, error: "INVALID_PLAN", allowed: ["100GB", "50GB"] }, 400);
+  const limited = await enforceRateLimit(request, env, "public-config-create", 1, 604800);
+  if (limited) return limited;
+  return issueSubscription(request, env, planCode);
 }
 
 async function handle(request: Request, env: Env): Promise<Response> {
