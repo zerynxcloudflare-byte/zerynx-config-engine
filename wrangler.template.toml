@@ -1,4 +1,4 @@
-name = "zerynx-clean-probe-2026"
+name = "zerynx-vless-prod"
 main = "src/index.ts"
 compatibility_date = "2026-12-08"
 workers_dev = true
