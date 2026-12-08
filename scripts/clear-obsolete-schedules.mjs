@@ -2,19 +2,7 @@ const accountId = process.env.CF_ACCOUNT_ID;
 const apiToken = process.env.CF_API_TOKEN;
 if (!accountId || !apiToken) throw new Error("Missing Cloudflare account credentials");
 
-const workerNames = [
-  "zerynx-config-engine",
-  "zerynx-edge-engine",
-  "zerynx-config-core",
-  "zerynx-config-live",
-  "zerynx-config-prod",
-  "zerynx-config-final",
-  "zerynx-minimal-probe-bound",
-  "zerynx-vless-prod",
-  "zerynx-config-engine-prod",
-  "zerynx-config-center-prod",
-  "zerynx-config-binding-probe"
-];
+const workerNames = ["zerynx-vless-prod"];
 
 for (const name of workerNames) {
   const response = await fetch(
