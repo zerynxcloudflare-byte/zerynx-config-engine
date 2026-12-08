@@ -55,7 +55,7 @@ jobs:
 
       - name: Smoke test deployed Worker API
         env:
-          WORKER_BASE_URL: https://zerynx-config-engine.pite-harry.workers.dev
+          WORKER_BASE_URL: https://zerynx-edge-engine.pite-harry.workers.dev
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -92,9 +92,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          WORKER_BASE_URL: https://zerynx-config-engine.pite-harry.workers.dev
+          WORKER_BASE_URL: https://zerynx-edge-engine.pite-harry.workers.dev
         run: |
-          (timeout 15s npx wrangler tail zerynx-config-engine --format pretty > worker-tail.log 2>&1) &
+          (timeout 15s npx wrangler tail zerynx-edge-engine --format pretty > worker-tail.log 2>&1) &
           TAIL_PID=$!
           sleep 3
           curl -sS "${WORKER_BASE_URL}/api/v1/health" >/dev/null || true
