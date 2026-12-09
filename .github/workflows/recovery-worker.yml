@@ -73,8 +73,8 @@ jobs:
             if (round < 3) await delay(10000);
           }
           const needsRecovery = consecutiveFailures === 3;
-          appendFileSync(process.env.GITHUB_OUTPUT, 'needs_recovery=' + String(needsRecovery) + '\\n');
-          appendFileSync(process.env.GITHUB_OUTPUT, 'last_failure=' + lastFailure.replace(/[\\r\\n]/g, ' ') + '\\n');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'needs_recovery=' + String(needsRecovery) + '\n');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'last_failure=' + lastFailure.replace(/[\r\n]/g, ' ') + '\n');
           console.log(JSON.stringify({ needs_recovery: needsRecovery, consecutive_failures: consecutiveFailures, last_failure: lastFailure }));
           NODE
 
