@@ -3,8 +3,9 @@ name: ZERYNX Emergency Production Rollback
 on:
   push:
     branches:
-      - emergency/rollback-20261210
+      - main
     paths:
+      - .github/workflows/recovery-worker.yml
       - RECOVERY_TRIGGER.txt
   workflow_dispatch:
 
