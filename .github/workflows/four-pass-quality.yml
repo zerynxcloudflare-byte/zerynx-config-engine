@@ -1,0 +1,45 @@
+name: ZERYNX Config Engine — Four-pass quality gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: config-engine-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: TypeScript validation — four independent passes
+        run: |
+          for pass in 1 2 3 4; do
+            echo "TYPECHECK PASS $pass/4"
+            npm run typecheck
+          done
+      - name: Unit, schema, metering and protocol tests — four independent passes
+        run: |
+          for pass in 1 2 3 4; do
+            echo "TEST SUITE PASS $pass/4"
+            npm test
+          done
+      - name: Worker bundle validation — four independent passes
+        run: |
+          for pass in 1 2 3 4; do
+            echo "WRANGLER DRY-RUN PASS $pass/4"
+            npx wrangler deploy --dry-run --outdir "/tmp/config-engine-build-$pass"
+          done
