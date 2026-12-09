@@ -80,6 +80,29 @@ async function health(env: Env): Promise<Response> {
   if (db) return db;
   try {
     await env.DB!.prepare("SELECT 1 AS ok").first();
+    const requiredTables = ["nodes","subscriptions","config_profiles","client_credentials","audit_events","ip_issue_limits"];
+    const schemaResult = await env.DB!.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (" + requiredTables.map(() => "?").join(",") + ")"
+    ).bind(...requiredTables).all<{ name: string }>();
+    const existingTables = new Set((schemaResult.results || []).map((row) => row.name));
+    const missingTables = requiredTables.filter((name) => !existingTables.has(name));
+    if (missingTables.length) {
+      return json({
+        ok: false,
+        service: "ZERYNX Config Engine",
+        status: "database_schema_incomplete",
+        control_plane: "degraded",
+        database: "connected",
+        schema: "incomplete",
+        missing_tables: missingTables,
+        timestamp: new Date().toISOString()
+      }, 503);
+    }
+    const nodeStats = await env.DB!.prepare(
+      "SELECT COUNT(*) AS configured, SUM(CASE WHEN enabled = 1 AND status = 'online' THEN 1 ELSE 0 END) AS online FROM nodes"
+    ).first<{ configured: number; online: number | null }>();
+    const configuredNodes = Number(nodeStats?.configured || 0);
+    const onlineNodes = Number(nodeStats?.online || 0);
     return json({
       ok: true,
       service: "ZERYNX Config Engine",
@@ -88,10 +111,22 @@ async function health(env: Env): Promise<Response> {
       data_plane: "vless_ws_tcp_implemented",
       config_generation: "real_vless_ws_tls",
       database: "connected",
+      schema: "ready",
+      node_registry: {
+        configured_nodes: configuredNodes,
+        online_nodes: onlineNodes,
+        status: configuredNodes === 0 ? "not_configured" : onlineNodes > 0 ? "has_online_nodes" : "no_online_nodes",
+        automatic_probe: false
+      },
+      routing: {
+        mode: "shared_worker_edge",
+        country_specific_nodes: false
+      },
       timestamp: new Date().toISOString()
     });
-  } catch {
-    return json({ ok: false, service: "ZERYNX Config Engine", database: "unavailable" }, 503);
+  } catch (error) {
+    console.error("ZERYNX_HEALTH_CHECK_FAILURE", error instanceof Error ? error.message : String(error));
+    return json({ ok: false, service: "ZERYNX Config Engine", database: "unavailable", schema: "unknown" }, 503);
   }
 }
 
@@ -153,7 +188,7 @@ async function radar(env: Env): Promise<Response> {
     const result = await env.DB!.prepare(
       "SELECT id, name, region, enabled, status, last_check_at, last_latency_ms FROM nodes ORDER BY name LIMIT 40"
     ).all<Record<string, unknown>>();
-    return json({ ok: true, checked_at: new Date().toISOString(), total: result.results?.length || 0, nodes: result.results || [] });
+    return json({ ok: true, checked_at: new Date().toISOString(), total: result.results?.length || 0, probe_mode: "stored_status_only", automatic_probe: false, nodes: result.results || [] });
   } catch {
     return json({ ok: false, error: "RADAR_QUERY_FAILED" }, 503);
   }
@@ -166,10 +201,10 @@ async function capacity(env: Env): Promise<Response> {
     const result = await env.DB!.prepare("SELECT server_code, COUNT(*) AS active_accounts FROM subscriptions WHERE status = 'active' AND expires_at > ? AND (quota_bytes IS NULL OR used_bytes < quota_bytes) GROUP BY server_code").bind(now).all<{server_code:string;active_accounts:number}>();
     const counts = new Map((result.results||[]).map(r=>[r.server_code,Number(r.active_accounts||0)]));
     const plans = [
-      {server_code:"DE",country_code:"DE",name:"Germany",quota_gb:500,capacity:5},
-      {server_code:"GB",country_code:"GB",name:"United Kingdom",quota_gb:50,capacity:5},
-      {server_code:"US",country_code:"US",name:"United States",quota_gb:30,capacity:10},
-      {server_code:"TR",country_code:"TR",name:"Türkiye",quota_gb:15,capacity:20}
+      {server_code:"DE",country_code:"DE",name:"Germany",quota_gb:500,capacity:5,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7},
+      {server_code:"GB",country_code:"GB",name:"United Kingdom",quota_gb:50,capacity:5,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7},
+      {server_code:"US",country_code:"US",name:"United States",quota_gb:30,capacity:10,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7},
+      {server_code:"TR",country_code:"TR",name:"Türkiye",quota_gb:15,capacity:20,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7}
     ].map(p=>{const active_accounts=counts.get(p.server_code)||0;const reserved_accounts=p.server_code==="DE"?1:0;const real_capacity=p.capacity-reserved_accounts;const display_accounts=reserved_accounts+active_accounts;return {...p,active_accounts,display_accounts,issuance_enabled:active_accounts<real_capacity,availability:active_accounts<real_capacity?"available":"capacity_reached"};});
     return json({ok:true,checked_at:now,plans});
   } catch { return json({ok:false,error:"CAPACITY_QUERY_FAILED"},503); }
