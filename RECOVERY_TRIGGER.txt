@@ -1,0 +1,1 @@
+Emergency rollback trigger. Target: last verified healthy Worker version 1a5e6f67-0d77-4709-bb6d-a1689aa49658.
