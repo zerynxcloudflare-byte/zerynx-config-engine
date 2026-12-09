@@ -230,8 +230,24 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   if(publicRequest){
     try{
       const lockUntil=new Date(Date.now()+7*86400000).toISOString();
-      const lock=await env.DB!.prepare("INSERT INTO ip_issue_limits (owner_ip_hash,expires_at,subscription_id,created_at) VALUES (?,?,?,?) ON CONFLICT(owner_ip_hash) DO UPDATE SET expires_at=excluded.expires_at,subscription_id=excluded.subscription_id,created_at=excluded.created_at WHERE ip_issue_limits.expires_at <= ?").bind(ownerIpHash,lockUntil,id,createdAt,createdAt).run();
-      if(!Number(lock.meta?.changes||0))return json({ok:false,error:"RATE_LIMITED",retry_after:604800},429,{"retry-after":"604800"});
+      // Atomically refuse issuance when this IP already owns a live subscription.
+      // Keep the active-subscription check inside the lock INSERT to close concurrent-request races.
+      const lock=await env.DB!.prepare(
+        "INSERT INTO ip_issue_limits (owner_ip_hash,expires_at,subscription_id,created_at) " +
+        "SELECT ?,?,?,? WHERE NOT EXISTS (" +
+        "SELECT 1 FROM subscriptions WHERE owner_ip_hash=? AND status='active' AND expires_at>? " +
+        "AND (quota_bytes IS NULL OR used_bytes < quota_bytes)) " +
+        "ON CONFLICT(owner_ip_hash) DO UPDATE SET expires_at=excluded.expires_at,subscription_id=excluded.subscription_id,created_at=excluded.created_at " +
+        "WHERE ip_issue_limits.expires_at <= ?"
+      ).bind(ownerIpHash,lockUntil,id,createdAt,ownerIpHash,createdAt,createdAt).run();
+      if(!Number(lock.meta?.changes||0)){
+        const active=await env.DB!.prepare(
+          "SELECT expires_at,unlimited_expiry FROM subscriptions WHERE owner_ip_hash=? AND status='active' " +
+          "AND expires_at>? AND (quota_bytes IS NULL OR used_bytes < quota_bytes) ORDER BY created_at DESC LIMIT 1"
+        ).bind(ownerIpHash,createdAt).first<{expires_at:string;unlimited_expiry:number}>();
+        if(active)return json({ok:false,error:"ACTIVE_SUBSCRIPTION_EXISTS",expires_at:active.unlimited_expiry?null:active.expires_at,unlimited_expiry:Boolean(active.unlimited_expiry)},409);
+        return json({ok:false,error:"RATE_LIMITED",retry_after:604800},429,{"retry-after":"604800"});
+      }
     }catch{return json({ok:false,error:"IP_ISSUANCE_LOCK_FAILED"},503);}
   }
   const token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
