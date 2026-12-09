@@ -3,6 +3,9 @@ name: ZERYNX Config Engine — Provision, Check & Deploy
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '.github/workflows/recovery-worker.yml'
+      - 'RECOVERY_TRIGGER.txt'
   workflow_dispatch:
 
 permissions:
