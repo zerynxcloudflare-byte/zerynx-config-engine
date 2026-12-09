@@ -1,12 +1,11 @@
-name: ZERYNX Emergency Production Rollback
+name: ZERYNX Emergency Worker Slot Rebuild
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
-      - .github/workflows/recovery-worker.yml
-      - RECOVERY_TRIGGER.txt
+      - '.github/workflows/recovery-worker.yml'
+      - 'RECOVERY_TRIGGER.txt'
   workflow_dispatch:
 
 permissions:
@@ -17,9 +16,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  rollback-and-verify:
+  rebuild-same-worker-slot:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,19 +28,85 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Wrangler
-        run: npm install --no-save --no-audit --no-fund wrangler@4.172.1
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
 
-      - name: Roll back to last known-good production version
+      - name: Validate code before touching production Worker
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Resolve and verify existing persistent resources
         env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          node scripts/provision-cloudflare.mjs
+          node --input-type=module <<'NODE'
+          const base = 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID;
+          const headers = { authorization: 'Bearer ' + process.env.CF_API_TOKEN };
+          const r = await fetch(base + '/workers/scripts/zerynx-vless-prod', { headers });
+          if (!r.ok) throw new Error('Production Worker script cannot be inspected; aborting before deletion.');
+          const d = await r.json();
+          if (!d.success) throw new Error('Cloudflare did not confirm the existing Worker script.');
+          console.log('Existing production script confirmed. D1/KV IDs resolved from existing named resources.');
+          NODE
+
+      - name: Rebuild the existing Worker script under the SAME name
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const url = 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID + '/workers/scripts/zerynx-vless-prod';
+          const r = await fetch(url, {
+            method: 'DELETE',
+            headers: { authorization: 'Bearer ' + process.env.CF_API_TOKEN }
+          });
+          const body = await r.json().catch(() => ({}));
+          if (!r.ok || !body.success) throw new Error('Worker script removal failed; refusing to continue: ' + JSON.stringify(body.errors || r.status));
+          console.log('Worker script removed. D1 and KV are independent account resources and were not targeted by this request.');
+          NODE
+          npx wrangler deploy --config wrangler.toml
+
+      - name: Restore existing optional secrets
+        env:
+          WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
+          WORKER_USAGE_INGEST_TOKEN: ${{ secrets.WORKER_USAGE_INGEST_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
         run: |
-          test -n "$CLOUDFLARE_API_TOKEN"
-          test -n "$CLOUDFLARE_ACCOUNT_ID"
-          npx wrangler rollback 1a5e6f67-0d77-4709-bb6d-a1689aa49658 --name zerynx-vless-prod --message "Emergency recovery: restore last verified healthy version"
+          if [ -n "$WORKER_ADMIN_API_TOKEN" ]; then
+            printf '%s' "$WORKER_ADMIN_API_TOKEN" | npx wrangler secret put ADMIN_API_TOKEN --config wrangler.toml
+          fi
+          if [ -n "$WORKER_USAGE_INGEST_TOKEN" ]; then
+            printf '%s' "$WORKER_USAGE_INGEST_TOKEN" | npx wrangler secret put USAGE_INGEST_TOKEN --config wrangler.toml
+          fi
 
-      - name: Verify production root, D1 health and capacity
+      - name: Restore workers.dev hostname
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const base = 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID;
+          const headers = { authorization: 'Bearer ' + process.env.CF_API_TOKEN, 'content-type': 'application/json' };
+          const accountResponse = await fetch(base + '/workers/subdomain', { headers });
+          const account = await accountResponse.json();
+          if (!accountResponse.ok || !account.success || !account.result.subdomain) throw new Error('Could not resolve account workers.dev subdomain');
+          const path = '/workers/scripts/zerynx-vless-prod/subdomain';
+          let response = await fetch(base + path, { headers });
+          let data = await response.json();
+          if (!response.ok || !data.success) throw new Error('Could not inspect workers.dev route: ' + JSON.stringify(data.errors));
+          if (!data.result.enabled) {
+            response = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify({ enabled: true, previews_enabled: false }) });
+            data = await response.json();
+            if (!response.ok || !data.success || !data.result.enabled) throw new Error('Could not restore workers.dev route');
+          }
+          console.log('Restored hostname: https://zerynx-vless-prod.' + account.result.subdomain + '.workers.dev');
+          NODE
+
+      - name: Verify live service and persistent database
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -57,7 +122,7 @@ jobs:
               } catch (e) { last = String(e); }
               await new Promise(resolve => setTimeout(resolve, 2000));
             }
-            throw new Error('Production verification failed: ' + last);
+            throw new Error('Recovery verification failed: ' + last);
           }
           const root = await get('/');
           assert.equal(root.ok, true);
@@ -74,8 +139,9 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Emergency rollback"
-            echo "- Target version: 1a5e6f67-0d77-4709-bb6d-a1689aa49658"
-            echo "- D1/KV resources were not modified."
-            echo "- Production verification was run after rollback."
+            echo "## ZERYNX Worker slot rebuild"
+            echo "- Recreated the existing script name to preserve the published workers.dev hostname."
+            echo "- Reused the existing D1/KV resources; no migrations or subscription mutations."
+            echo "- Reapplied optional secrets from GitHub Actions secrets."
+            echo "- Root, D1 health/schema and capacity smoke tests were run."
           } >> "$GITHUB_STEP_SUMMARY"
