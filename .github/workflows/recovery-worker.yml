@@ -1,4 +1,4 @@
-name: ZERYNX Emergency Worker Slot Rebuild — Preserve Hostname
+name: ZERYNX Emergency Worker Slot Rebuild — Same Hostname Final
 
 on:
   push:
