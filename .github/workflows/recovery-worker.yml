@@ -78,18 +78,55 @@ jobs:
           console.log(JSON.stringify({ needs_recovery: needsRecovery, consecutive_failures: consecutiveFailures, last_failure: lastFailure }));
           NODE
 
+      - name: Apply 30-minute anti-loop recovery cooldown
+        id: cooldown
+        if: steps.health.outputs.needs_recovery == 'true' && steps.cooldown.outputs.cooldown_active != 'true'
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          const base = 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT_ID;
+          const headers = { authorization: 'Bearer ' + process.env.CF_API_TOKEN };
+          const list = await fetch(base + '/storage/kv/namespaces?per_page=100', { headers });
+          const payload = await list.json();
+          if (!list.ok || !payload.success) throw new Error('Cannot inspect existing KV namespace for recovery cooldown');
+          const ns = (payload.result || []).find(x => x.title === 'zerynx-config-engine-state');
+          if (!ns) throw new Error('Existing BOT_STATE KV namespace not found; refusing automatic rebuild without loop guard');
+          const key = 'zerynx:watchdog:recovery-cooldown:zerynx-vless-prod';
+          const valueUrl = base + '/storage/kv/namespaces/' + ns.id + '/values/' + encodeURIComponent(key);
+          const current = await fetch(valueUrl, { headers });
+          if (current.ok) {
+            const stamp = Number(await current.text());
+            if (Number.isFinite(stamp) && Date.now() - stamp < 30 * 60 * 1000) {
+              appendFileSync(process.env.GITHUB_OUTPUT, 'cooldown_active=true\n');
+              console.log('Recovery cooldown active; preventing repeated delete/recreate loop.');
+              process.exit(0);
+            }
+          }
+          const put = await fetch(valueUrl + '?expiration_ttl=1800', {
+            method: 'PUT',
+            headers: { ...headers, 'content-type': 'text/plain' },
+            body: String(Date.now())
+          });
+          if (!put.ok) throw new Error('Could not set recovery cooldown marker');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'cooldown_active=false\n');
+          console.log('Recovery cooldown marker set for 30 minutes.');
+          NODE
+
       - name: Install dependencies
-        if: steps.health.outputs.needs_recovery == 'true'
+        if: steps.health.outputs.needs_recovery == 'true' && steps.cooldown.outputs.cooldown_active != 'true'
         run: npm install --no-audit --no-fund
 
       - name: Validate code before touching production Worker
-        if: steps.health.outputs.needs_recovery == 'true'
+        if: steps.health.outputs.needs_recovery == 'true' && steps.cooldown.outputs.cooldown_active != 'true'
         run: |
           npm run typecheck
           npm test
 
       - name: Resolve and verify existing persistent resources
-        if: steps.health.outputs.needs_recovery == 'true'
+        if: steps.health.outputs.needs_recovery == 'true' && steps.cooldown.outputs.cooldown_active != 'true'
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -98,7 +135,7 @@ jobs:
           echo 'Existing D1 and KV resources were resolved successfully; proceeding with Worker script-only recovery.'
 
       - name: Rebuild the existing Worker script under the SAME name
-        if: steps.health.outputs.needs_recovery == 'true'
+        if: steps.health.outputs.needs_recovery == 'true' && steps.cooldown.outputs.cooldown_active != 'true'
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -116,7 +153,7 @@ jobs:
           npx wrangler deploy --config wrangler.toml
 
       - name: Restore existing optional secrets
-        if: steps.health.outputs.needs_recovery == 'true'
+        if: steps.health.outputs.needs_recovery == 'true' && steps.cooldown.outputs.cooldown_active != 'true'
         env:
           WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
           WORKER_USAGE_INGEST_TOKEN: ${{ secrets.WORKER_USAGE_INGEST_TOKEN }}
@@ -131,7 +168,7 @@ jobs:
           fi
 
       - name: Restore workers.dev hostname
-        if: steps.health.outputs.needs_recovery == 'true'
+        if: steps.health.outputs.needs_recovery == 'true' && steps.cooldown.outputs.cooldown_active != 'true'
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -155,7 +192,7 @@ jobs:
           NODE
 
       - name: Verify live service and persistent database
-        if: steps.health.outputs.needs_recovery == 'true'
+        if: steps.health.outputs.needs_recovery == 'true' && steps.cooldown.outputs.cooldown_active != 'true'
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
