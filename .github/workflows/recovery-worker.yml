@@ -1,6 +1,9 @@
 name: ZERYNX Recovery Worker — Shadow Deploy
 
 on:
+  push:
+    paths:
+      - '.github/workflows/recovery-worker.yml'
   workflow_dispatch:
 
 permissions:
