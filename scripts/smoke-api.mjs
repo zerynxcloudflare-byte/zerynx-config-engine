@@ -121,8 +121,10 @@ try {
   assert.equal(details.subscription.configs.length, 8);
   assert.ok(details.subscription.configs.some(profile => profile.uri === created.config_uri));
 
-  const publicPlan = capacity.plans.find((plan) => plan.country_code === "GB");
-  if (!publicPlan || publicPlan.availability !== "available") throw new Error("50GB public Config Center plan is not available for smoke test");
+  const publicPlan = capacity.plans.find((plan) => plan.server_code === "TR" && plan.availability === "available")
+    || capacity.plans.find((plan) => plan.server_code === "GB" && plan.availability === "available");
+  if (!publicPlan) throw new Error("No public plan is available for smoke test");
+  if (publicPlan.server_code !== "TR") console.log("Türkiye public issuance smoke test skipped because TR capacity is full; testing GB fallback.");
   const invalidVipResponse = await fetch(base + "/api/v1/configs/create", {
     method: "POST",
     headers: { "content-type": "application/json", Origin: "https://zerynxit.github.io" },
@@ -139,7 +141,7 @@ try {
       "cache-control": "no-cache",
       Origin: "https://zerynxit.github.io"
     },
-    body: JSON.stringify({ plan_code: "50GB" }),
+    body: JSON.stringify(publicPlan.server_code === "TR" ? { plan_code: "15GB" } : { plan_code: "50GB" }),
     signal: AbortSignal.timeout(10000)
   });
   const publicText = await publicResponse.text();
@@ -149,7 +151,8 @@ try {
   assert.equal(publicResponse.status, 201, "public config creation must return 201: " + JSON.stringify(publicCreated));
   assert.equal(publicResponse.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
   assert.equal(publicCreated.ok, true);
-  assert.equal(publicCreated.subscription.quota_bytes, 50 * 1024 ** 3);
+  assert.equal(publicCreated.subscription.server_code, publicPlan.server_code);
+  assert.equal(publicCreated.subscription.quota_bytes, publicPlan.quota_gb * 1024 ** 3);
   assert.equal(publicCreated.config_count, 8);
   const publicFeed = await fetch(publicCreated.subscription_feed_url, { cache: "no-store" });
   assert.equal(publicFeed.status, 200);
@@ -166,7 +169,8 @@ try {
   const publicDetailsResponse = await fetch(base + "/api/v1/subscriptions/" + publicToken);
   const publicDetails = await publicDetailsResponse.json();
   assert.equal(publicDetailsResponse.status, 200);
-  assert.equal(publicDetails.subscription.quota_bytes, 50 * 1024 ** 3);
+  assert.equal(publicDetails.subscription.server_code, publicPlan.server_code);
+  assert.equal(publicDetails.subscription.quota_bytes, publicPlan.quota_gb * 1024 ** 3);
   assert.ok(publicDetails.subscription.configs.some(profile => profile.uri === publicCreated.config_uri));
 
   // Exercise every newer server_code through the real admin issuance path.
