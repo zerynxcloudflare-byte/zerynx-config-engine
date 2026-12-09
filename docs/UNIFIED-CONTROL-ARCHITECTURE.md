@@ -54,6 +54,10 @@ Config Engine D1
 
 The Control Hub belongs inside the existing ZERYNX-VPN panel Worker first. Do not create a third production Worker merely to display links or dashboards. A separate hub Worker is justified only if isolation, custom-domain routing, or measured resource contention requires it.
 
+## First implementation slice
+
+The companion ZERYNX-VPN integration branch contains the first read-only Control Hub slice: an authenticated same-origin `GET /api/control/overview` endpoint and a dashboard card that aggregates Config Engine health, capacity, and radar. The bridge uses a fixed upstream hostname, bounded timeouts, redirect rejection, and partial-degradation reporting. It does not expose a server-to-server secret to the browser and does not write to either D1 database. The companion pull request remains separate and must pass its four-pass quality gate before production rollout.
+
 ## Security and integration contract
 
 1. Browser code must never receive `CONFIG_ENGINE_ADMIN_TOKEN`, Cloudflare API tokens, or any server-to-server credential.
