@@ -213,7 +213,8 @@ async function upsertNode(request: Request, env: Env): Promise<Response> {
 async function createSubscription(request: Request, env: Env, publicRequest = false): Promise<Response> {
   const db=dbUnavailable(env);if(db)return db;
   const body=await readJson(request,env);if(!body)return json({ok:false,error:"INVALID_JSON_OR_BODY_TOO_LARGE"},400);
-  const serverCode=["DE","GB","US","TR"].includes(String(body.server_code))?String(body.server_code):body.plan_code==="100GB"?"DE":body.plan_code==="50GB"?"GB":"";
+  const requestedPlan=String(body.server_code??body.plan_code??"").trim().toUpperCase();
+  const serverCode=({DE:"DE",GERMANY:"DE",GB:"GB",UK:"GB",US:"US",USA:"US","UNITED STATES":"US",TR:"TR",TURKEY:"TR",TURKIYE:"TR","TÜRKIYE":"TR","100GB":"DE","50GB":"GB","30GB":"US","15GB":"TR"} as Record<string,string>)[requestedPlan]||"";
   if(!serverCode)return json({ok:false,error:"INVALID_SERVER",allowed:["DE","GB","US","TR"]},400);
   const plan=({DE:{name:"Germany",quota:500*1024**3,quotaGb:500},GB:{name:"United Kingdom",quota:50*1024**3,quotaGb:50},US:{name:"United States",quota:30*1024**3,quotaGb:30},TR:{name:"Türkiye",quota:15*1024**3,quotaGb:15}} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
   const vipCode=typeof body.vip_code==="string"?body.vip_code.trim():"";
