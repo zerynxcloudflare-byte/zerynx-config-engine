@@ -6,6 +6,10 @@ on:
     paths-ignore:
       - '.github/workflows/recovery-worker.yml'
       - '.github/workflows/post-recovery-vless-check.yml'
+      - '.github/workflows/four-pass-quality.yml'
+      - '.github/workflows/deploy.yml'
+      - 'docs/**'
+      - 'README.md'
       - 'RECOVERY_TRIGGER.txt'
   workflow_dispatch:
 
