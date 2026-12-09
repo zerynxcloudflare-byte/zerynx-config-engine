@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths-ignore:
       - '.github/workflows/recovery-worker.yml'
+      - '.github/workflows/post-recovery-vless-check.yml'
       - 'RECOVERY_TRIGGER.txt'
   workflow_dispatch:
 
