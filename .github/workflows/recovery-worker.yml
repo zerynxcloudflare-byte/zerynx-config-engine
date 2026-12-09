@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/recovery-worker.yml'
       - 'RECOVERY_TRIGGER.txt'
+  schedule:
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -28,15 +30,66 @@ jobs:
         with:
           node-version: 22
 
+      - name: Detect production Worker health before recovery
+        id: health
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          const base = 'https://zerynx-vless-prod.pite-harry.workers.dev';
+          const paths = ['/', '/api/v1/health', '/api/v1/capacity'];
+          const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+          let consecutiveFailures = 0;
+          let lastFailure = '';
+          for (let round = 1; round <= 3; round++) {
+            let roundHealthy = true;
+            for (const path of paths) {
+              try {
+                const response = await fetch(base + path, {
+                  headers: { 'cache-control': 'no-cache' },
+                  signal: AbortSignal.timeout(8000)
+                });
+                const body = await response.text();
+                if (!response.ok || !(response.headers.get('content-type') || '').includes('application/json')) {
+                  throw new Error(path + ' HTTP ' + response.status + ': ' + body.slice(0, 100));
+                }
+                const data = JSON.parse(body);
+                if (data.ok !== true) throw new Error(path + ' returned ok=false');
+                if (path === '/api/v1/health' && (data.database !== 'connected' || data.schema !== 'ready')) {
+                  throw new Error('D1 health/schema is not ready');
+                }
+              } catch (error) {
+                roundHealthy = false;
+                lastFailure = String(error).slice(0, 240);
+                break;
+              }
+            }
+            if (roundHealthy) {
+              consecutiveFailures = 0;
+              console.log('Production Worker is healthy; no repair required.');
+              break;
+            }
+            consecutiveFailures++;
+            console.log('Health probe round ' + round + ' failed: ' + lastFailure);
+            if (round < 3) await delay(10000);
+          }
+          const needsRecovery = consecutiveFailures === 3;
+          appendFileSync(process.env.GITHUB_OUTPUT, 'needs_recovery=' + String(needsRecovery) + '\\n');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'last_failure=' + lastFailure.replace(/[\\r\\n]/g, ' ') + '\\n');
+          console.log(JSON.stringify({ needs_recovery: needsRecovery, consecutive_failures: consecutiveFailures, last_failure: lastFailure }));
+          NODE
+
       - name: Install dependencies
+        if: steps.health.outputs.needs_recovery == 'true'
         run: npm install --no-audit --no-fund
 
       - name: Validate code before touching production Worker
+        if: steps.health.outputs.needs_recovery == 'true'
         run: |
           npm run typecheck
           npm test
 
       - name: Resolve and verify existing persistent resources
+        if: steps.health.outputs.needs_recovery == 'true'
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -45,6 +98,7 @@ jobs:
           echo 'Existing D1 and KV resources were resolved successfully; proceeding with Worker script-only recovery.'
 
       - name: Rebuild the existing Worker script under the SAME name
+        if: steps.health.outputs.needs_recovery == 'true'
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -62,6 +116,7 @@ jobs:
           npx wrangler deploy --config wrangler.toml
 
       - name: Restore existing optional secrets
+        if: steps.health.outputs.needs_recovery == 'true'
         env:
           WORKER_ADMIN_API_TOKEN: ${{ secrets.WORKER_ADMIN_API_TOKEN }}
           WORKER_USAGE_INGEST_TOKEN: ${{ secrets.WORKER_USAGE_INGEST_TOKEN }}
@@ -76,6 +131,7 @@ jobs:
           fi
 
       - name: Restore workers.dev hostname
+        if: steps.health.outputs.needs_recovery == 'true'
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -99,6 +155,7 @@ jobs:
           NODE
 
       - name: Verify live service and persistent database
+        if: steps.health.outputs.needs_recovery == 'true'
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -131,6 +188,12 @@ jobs:
         if: always()
         run: |
           {
+            echo "## ZERYNX Auto Recovery"
+            echo "- Scheduled health checks run every 15 minutes."
+            echo "- Rebuild is triggered only after three consecutive failed health rounds."
+            echo "- Health probe result: ${{ steps.health.outputs.needs_recovery }}"
+            echo "- Last detected failure: ${{ steps.health.outputs.last_failure }}"
+            echo "- "
             echo "## ZERYNX Worker slot rebuild"
             echo "- Recreated the existing script name to preserve the published workers.dev hostname."
             echo "- Reused the existing D1/KV resources; no migrations or subscription mutations."
