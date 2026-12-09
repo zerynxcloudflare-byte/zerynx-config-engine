@@ -1,4 +1,4 @@
-name: ZERYNX Emergency Worker Slot Rebuild — Same Hostname Final
+name: ZERYNX Auto Recovery Watchdog — 15 Minute Checks
 
 on:
   push:
