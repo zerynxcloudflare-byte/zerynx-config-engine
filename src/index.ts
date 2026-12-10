@@ -210,6 +210,69 @@ async function capacity(env: Env): Promise<Response> {
   } catch { return json({ok:false,error:"CAPACITY_QUERY_FAILED"},503); }
 }
 
+async function adminOverview(request: Request, env: Env): Promise<Response> {
+  if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+  const db = dbUnavailable(env);
+  if (db) return db;
+  try {
+    const now = new Date().toISOString();
+    const recentCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const [totals, byServer, nodes, profiles] = await Promise.all([
+      env.DB!.prepare(
+        "SELECT COUNT(*) AS total, " +
+        "SUM(CASE WHEN status='active' AND expires_at>? AND (quota_bytes IS NULL OR used_bytes<quota_bytes) THEN 1 ELSE 0 END) AS active, " +
+        "SUM(CASE WHEN status='expired' OR (status='active' AND expires_at<=?) THEN 1 ELSE 0 END) AS expired, " +
+        "SUM(CASE WHEN status='revoked' OR status='suspended' THEN 1 ELSE 0 END) AS disabled, " +
+        "SUM(CASE WHEN last_usage_at>=? THEN 1 ELSE 0 END) AS recently_active_5m, " +
+        "COALESCE(SUM(used_bytes),0) AS used_bytes, " +
+        "COALESCE(SUM(CASE WHEN quota_bytes IS NULL THEN 0 ELSE quota_bytes END),0) AS finite_quota_bytes " +
+        "FROM subscriptions"
+      ).bind(now, now, recentCutoff).first<Record<string, number>>(),
+      env.DB!.prepare(
+        "SELECT server_code, COUNT(*) AS total, " +
+        "SUM(CASE WHEN status='active' AND expires_at>? AND (quota_bytes IS NULL OR used_bytes<quota_bytes) THEN 1 ELSE 0 END) AS active, " +
+        "COALESCE(SUM(used_bytes),0) AS used_bytes " +
+        "FROM subscriptions GROUP BY server_code ORDER BY server_code"
+      ).bind(now).all<Record<string, unknown>>(),
+      env.DB!.prepare(
+        "SELECT COUNT(*) AS configured, SUM(CASE WHEN enabled=1 AND status='online' THEN 1 ELSE 0 END) AS online " +
+        "FROM nodes"
+      ).first<Record<string, number>>(),
+      env.DB!.prepare("SELECT COUNT(*) AS total FROM config_profiles WHERE enabled=1").first<Record<string, number>>()
+    ]);
+    const t = totals || {};
+    const n = nodes || {};
+    return json({
+      ok: true,
+      checked_at: now,
+      subscriptions: {
+        total: Number(t.total || 0),
+        active: Number(t.active || 0),
+        expired: Number(t.expired || 0),
+        disabled: Number(t.disabled || 0),
+        recently_active_5m: Number(t.recently_active_5m || 0),
+        used_bytes: Number(t.used_bytes || 0),
+        finite_quota_bytes: Number(t.finite_quota_bytes || 0)
+      },
+      profiles: { enabled: Number(profiles?.total || 0) },
+      nodes: {
+        configured: Number(n.configured || 0),
+        online: Number(n.online || 0)
+      },
+      by_server: (byServer.results || []).map(row => ({
+        server_code: String(row.server_code || "unknown"),
+        total: Number(row.total || 0),
+        active: Number(row.active || 0),
+        used_bytes: Number(row.used_bytes || 0)
+      })),
+      activity_note: "recently_active_5m counts subscriptions with a usage report in the last five minutes; it is not a live connected-session count."
+    });
+  } catch (error) {
+    console.error("ZERYNX_ADMIN_OVERVIEW_FAILURE", error instanceof Error ? error.message : String(error));
+    return json({ ok: false, error: "ADMIN_OVERVIEW_QUERY_FAILED" }, 503);
+  }
+}
+
 async function upsertNode(request: Request, env: Env): Promise<Response> {
   if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
   const db = dbUnavailable(env);
@@ -501,6 +564,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
   if (path === "/api/v1/health" && request.method === "GET") return health(env);
   if (path === "/api/v1/radar" && request.method === "GET") return radar(env);
+  if (path === "/api/v1/admin/overview" && request.method === "GET") return adminOverview(request, env);
   if (path === "/api/v1/capacity" && request.method === "GET") return capacity(env);
   if (path === "/api/v1/admin/nodes" && request.method === "POST") return upsertNode(request, env);
   if (path === "/api/v1/admin/subscriptions" && request.method === "POST") {
