@@ -217,7 +217,7 @@ async function adminOverview(request: Request, env: Env): Promise<Response> {
   try {
     const now = new Date().toISOString();
     const recentCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    const [totals, byServer, nodes, profiles] = await Promise.all([
+    const [totals, byServer, nodes, profiles, recentActivity] = await Promise.all([
       env.DB!.prepare(
         "SELECT COUNT(*) AS total, " +
         "SUM(CASE WHEN status='active' AND expires_at>? AND (quota_bytes IS NULL OR used_bytes<quota_bytes) THEN 1 ELSE 0 END) AS active, " +
@@ -238,7 +238,13 @@ async function adminOverview(request: Request, env: Env): Promise<Response> {
         "SELECT COUNT(*) AS configured, SUM(CASE WHEN enabled=1 AND status='online' THEN 1 ELSE 0 END) AS online " +
         "FROM nodes"
       ).first<Record<string, number>>(),
-      env.DB!.prepare("SELECT COUNT(*) AS total FROM config_profiles WHERE enabled=1").first<Record<string, number>>()
+      env.DB!.prepare("SELECT COUNT(*) AS total FROM config_profiles WHERE enabled=1").first<Record<string, number>>(),
+      env.DB!.prepare(
+        "SELECT substr(id, -8) AS subscription_ref, substr(user_id, -8) AS user_ref, server_code, status, " +
+        "expires_at, quota_bytes, used_bytes, last_usage_at, " +
+        "CASE WHEN last_usage_at>=? THEN 1 ELSE 0 END AS recently_active_5m " +
+        "FROM subscriptions ORDER BY COALESCE(last_usage_at, created_at) DESC LIMIT 50"
+      ).bind(recentCutoff).all<Record<string, unknown>>()
     ]);
     const t = totals || {};
     const n = nodes || {};
@@ -259,11 +265,16 @@ async function adminOverview(request: Request, env: Env): Promise<Response> {
         configured: Number(n.configured || 0),
         online: Number(n.online || 0)
       },
-      by_server: (byServer.results || []).map(row => ({
+      recent_activity: (recentActivity.results || []).map(row => ({
+        subscription_ref: String(row.subscription_ref || ""),
+        user_ref: String(row.user_ref || ""),
         server_code: String(row.server_code || "unknown"),
-        total: Number(row.total || 0),
-        active: Number(row.active || 0),
-        used_bytes: Number(row.used_bytes || 0)
+        status: String(row.status || "unknown"),
+        expires_at: String(row.expires_at || ""),
+        quota_bytes: row.quota_bytes === null ? null : Number(row.quota_bytes || 0),
+        used_bytes: Number(row.used_bytes || 0),
+        last_usage_at: row.last_usage_at ? String(row.last_usage_at) : null,
+        recently_active_5m: Number(row.recently_active_5m || 0) === 1
       })),
       activity_note: "recently_active_5m counts subscriptions with a usage report in the last five minutes; it is not a live connected-session count."
     });
