@@ -15,7 +15,8 @@ concurrency:
 
 jobs:
   deploy-panel:
-    if: github.repository == 'zerynxcloudflare-byte/zerynx-config-engine'
+    # Panel deployment is paused during Cloudflare account suspension.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
