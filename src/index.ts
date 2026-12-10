@@ -206,7 +206,7 @@ async function capacity(env: Env): Promise<Response> {
       {server_code:"GB",country_code:"GB",name:"United Kingdom",quota_gb:50,capacity:5,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7},
       {server_code:"US",country_code:"US",name:"United States",quota_gb:30,capacity:10,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7},
       {server_code:"TR",country_code:"TR",name:"Türkiye",quota_gb:15,capacity:20,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7}
-    ].map(p=>{const active_accounts=counts.get(p.server_code)||0;const reserved_accounts=p.server_code==="DE"?1:0;const real_capacity=p.capacity-reserved_accounts;const display_accounts=reserved_accounts+active_accounts;return {...p,active_accounts,display_accounts,issuance_enabled:active_accounts<real_capacity,availability:active_accounts<real_capacity?"available":"capacity_reached"};});
+    ].map(p=>{const active_accounts=counts.get(p.server_code)||0;return {...p,active_accounts,display_accounts:active_accounts,issuance_enabled:active_accounts<p.capacity,availability:active_accounts<p.capacity?"available":"capacity_reached"};});
     return json({ok:true,checked_at:now,plans});
   } catch { return json({ok:false,error:"CAPACITY_QUERY_FAILED"},503); }
 }
@@ -545,21 +545,25 @@ async function deleteAllForIp(request: Request, env: Env): Promise<Response> {
   if(!ip)return json({ok:false,error:"CLIENT_IP_UNAVAILABLE"},503);
   const ownerIpHash=await sha256("zerynx-owner-ip:"+ip);
   try {
-    const rows=await env.DB!.prepare("SELECT id FROM subscriptions WHERE owner_ip_hash=? AND status!='revoked'").bind(ownerIpHash).all<{id:string}>();
+    const rows=await env.DB!.prepare("SELECT id,status FROM subscriptions WHERE owner_ip_hash=?").bind(ownerIpHash).all<{id:string;status:string}>();
     const ids=(rows.results||[]).map(x=>x.id);
+    const activeCount=(rows.results||[]).filter(x=>x.status==="active").length;
     const now=new Date().toISOString();
     const statements: D1PreparedStatement[]=[
+      // Remove every credential and profile first: an old UUID can no longer authenticate,
+      // even if a stale client keeps its previous subscription response.
+      env.DB!.prepare("DELETE FROM client_credentials WHERE subscription_id IN (SELECT id FROM subscriptions WHERE owner_ip_hash=?)").bind(ownerIpHash),
       env.DB!.prepare("DELETE FROM config_profiles WHERE subscription_id IN (SELECT id FROM subscriptions WHERE owner_ip_hash=?)").bind(ownerIpHash),
       env.DB!.prepare("UPDATE subscriptions SET status='revoked',updated_at=? WHERE owner_ip_hash=? AND status!='revoked'").bind(now,ownerIpHash),
-      env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=?").bind(ownerIpHash)
+      env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=?").bind(ownerIpHash),
+      env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.delete_all_ip',NULL,?)").bind(crypto.randomUUID(),JSON.stringify({count:ids.length,active_count:activeCount,owner_ip_hash_prefix:ownerIpHash.slice(0,12)}))
     ];
-    if(ids.length)statements.push(env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.delete_all_ip',NULL,?)").bind(crypto.randomUUID(),JSON.stringify({count:ids.length,owner_ip_hash_prefix:ownerIpHash.slice(0,12)})));
     await env.DB!.batch(statements);
     if(env.RATE_LIMIT) {
       const window=Math.floor(Date.now()/(604800*1000));
       await env.RATE_LIMIT.delete("rl:public-config-create:"+ip+":"+window);
     }
-    return json({ok:true,deleted_count:ids.length,capacity_refreshed:true});
+    return json({ok:true,deleted_count:ids.length,revoked_count:activeCount,credentials_removed:true,capacity_refreshed:true});
   } catch { return json({ok:false,error:"DELETE_ALL_FAILED"},503); }
 }
 
