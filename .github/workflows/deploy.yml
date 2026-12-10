@@ -24,7 +24,8 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.repository == 'zerynxcloudflare-byte/zerynx-config-engine'
+    # Deployment is paused during Cloudflare account suspension; CI remains active in four-pass-quality.yml.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
