@@ -24,3 +24,13 @@ test('admin telemetry returns aggregate counters and labels recent activity accu
   assert.match(implementation, /not a live connected-session count/);
   assert.doesNotMatch(implementation, /token_hash|config_uri|subscription_url/);
 });
+
+
+test('automatic 1101 recovery redeploys in place and verifies real VLESS traffic', () => {
+  const recovery = readFileSync(new URL('../.github/workflows/recovery-worker.yml', import.meta.url), 'utf8');
+  assert.match(recovery, /wrangler deploy --config wrangler\.toml/);
+  assert.match(recovery, /scripts\/smoke-vless\.mjs/);
+  assert.match(recovery, /three consecutive failed health rounds/i);
+  assert.doesNotMatch(recovery, /method:\s*'DELETE'/);
+  assert.doesNotMatch(recovery, /workers\/scripts\/zerynx-vless-prod['"]?\s*,\s*\{\s*method:\s*'DELETE'/);
+});
