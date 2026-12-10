@@ -372,13 +372,13 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
     const statements=[
       env.DB!.prepare("INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code,server_code,unlimited_expiry,created_at,owner_ip_hash) VALUES (?,?,?,'active',?,?,0,?,?,?,?,?)").bind(id,userId,tokenHash,expiresAt,quotaBytes,countryCode,serverCode,unlimitedExpiry?1:0,createdAt,ownerIpHash),
       env.DB!.prepare("INSERT INTO client_credentials (id,subscription_id,uuid_hash) VALUES (?,?,?)").bind(crypto.randomUUID(),id,uuidHash),
-      ...configUris.map((uri,i)=>env.DB!.prepare("INSERT INTO config_profiles (id,subscription_id,protocol,display_name,config_uri,enabled) VALUES (?,?,'vless-ws-tls',?,?,1)").bind(crypto.randomUUID(),id,"ZERYNX "+tag+" · Profile "+String(i+1).padStart(2,"0"),uri)),
+      ...configUris.map((uri,i)=>env.DB!.prepare("INSERT INTO config_profiles (id,subscription_id,protocol,display_name,config_uri,enabled) VALUES (?,?,'vless-ws-tls',?,?,1)").bind(crypto.randomUUID(),id,"ZERYNX "+tag+" · "+TRANSPORT_PROFILES[i].label,uri)),
       env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.created',?,?)").bind(crypto.randomUUID(),id,JSON.stringify({server_code:serverCode,plan_code:planCode,validity_days:unlimitedExpiry?null:7,vip:vipUnlimited?"unlimited":vipNoExpiry?"expiry_only":"none"}))
     ];
     await env.DB!.batch(statements);
     const feedUrl="https://zerynx-vless-prod.pite-harry.workers.dev/api/v1/subscriptions/"+token+"/feed";
     const dashboardUrl="https://zerynxit.github.io/subscription.html?token="+token;
-    return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:8,token},201);
+    return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:configUris.length,transport_profiles:TRANSPORT_PROFILES.map(({id,label})=>({id,label})),token},201);
   }catch(error){
     if(publicRequest){
       try{await env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=? AND subscription_id=?").bind(ownerIpHash,id).run();}
