@@ -19,7 +19,9 @@ concurrency:
 
 jobs:
   rebuild-same-worker-slot:
-    if: github.repository == 'zerynxcloudflare-byte/zerynx-config-engine'
+    # Deployment is deliberately paused while the Cloudflare account is suspended.
+    # The scheduled health-only workflow continues collecting diagnostics.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
