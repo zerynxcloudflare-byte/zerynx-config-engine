@@ -8,20 +8,50 @@ if (!accountId || !apiToken) {
 
 const base = "https://api.cloudflare.com/client/v4";
 async function cf(path, options = {}) {
-  const response = await fetch(base + path, {
-    ...options,
-    headers: {
-      authorization: `Bearer ${apiToken}`,
-      "content-type": "application/json",
-      ...(options.headers || {})
+  const maxAttempts = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let response;
+    let payload = {};
+    try {
+      response = await fetch(base + path, {
+        ...options,
+        headers: {
+          authorization: `Bearer ${apiToken}`,
+          "content-type": "application/json",
+          ...(options.headers || {})
+        },
+        signal: AbortSignal.timeout(15000)
+      });
+      payload = await response.json().catch(() => ({}));
+    } catch (error) {
+      if (attempt === maxAttempts) throw new Error(`Cloudflare API network failure ${path}: ${String(error?.message || error)}`);
+      const waitMs = Math.min(12000, 1000 * (2 ** (attempt - 1)));
+      console.warn(`Cloudflare API network retry ${attempt}/${maxAttempts} for ${path}; waiting ${waitMs}ms.`);
+      await new Promise(resolve => setTimeout(resolve, waitMs));
+      continue;
     }
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok || payload.success === false) {
-    const errors = (payload.errors || []).map((item) => item.message).join("; ");
-    throw new Error(`Cloudflare API ${response.status} ${path}: ${errors || "request failed"}`);
+
+    if (response.ok && payload.success !== false) return payload.result;
+
+    const errors = (payload.errors || []).map((item) => `${item.code || ""} ${item.message || ""}`.trim()).join("; ");
+    const detail = errors || `HTTP ${response.status}`;
+    // 9109 means the Cloudflare user behind the token was deactivated. Retrying
+    // cannot repair account authorization and would only add avoidable API load.
+    if (String(errors).includes("9109") || /user was deactivated/i.test(errors)) {
+      throw new Error(`Cloudflare authentication is blocked because the token owner is deactivated (9109) at ${path}. Replace CF_API_TOKEN with a token created by an active member of the intended Cloudflare account; no automatic retry was attempted.`);
+    }
+
+    const transient = response.status === 429 || response.status >= 500 ||
+      (payload.errors || []).some(item => Number(item.code) === 10429);
+    if (!transient || attempt === maxAttempts) {
+      throw new Error(`Cloudflare API ${response.status} ${path}: ${detail}`);
+    }
+    const retryAfter = Number(response.headers.get("retry-after") || 0);
+    const waitMs = retryAfter > 0 ? Math.min(30000, retryAfter * 1000) : Math.min(20000, 1500 * (2 ** (attempt - 1)));
+    console.warn(`Cloudflare API throttled/transient response for ${path}; retry ${attempt}/${maxAttempts} in ${waitMs}ms.`);
+    await new Promise(resolve => setTimeout(resolve, waitMs));
   }
-  return payload.result;
+  throw new Error(`Cloudflare API retry budget exhausted for ${path}`);
 }
 
 async function ensureD1(name) {
@@ -48,11 +78,10 @@ async function ensureKv(title) {
   return created.id;
 }
 
-const [d1Id, rateLimitId, botStateId] = await Promise.all([
-  ensureD1("zerynx-config-engine"),
-  ensureKv("zerynx-config-engine-rate-limit"),
-  ensureKv("zerynx-config-engine-state")
-]);
+// Provision sequentially to avoid bursts that trigger Cloudflare account rate limits.
+const d1Id = await ensureD1("zerynx-config-engine");
+const rateLimitId = await ensureKv("zerynx-config-engine-rate-limit");
+const botStateId = await ensureKv("zerynx-config-engine-state");
 
 const template = await readFile("wrangler.template.toml", "utf8");
 const config = template
