@@ -99,6 +99,7 @@ jobs:
         run: npx wrangler deploy --config wrangler.toml
 
       - name: Verify and enable the production workers.dev route
+        id: route
         env:
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -125,6 +126,7 @@ jobs:
           if (!script.enabled) throw new Error('Production Worker workers.dev route is disabled');
           const workerBase = 'https://zerynx-vless-prod.' + account.subdomain + '.workers.dev';
           appendFileSync(process.env.GITHUB_ENV, 'WORKER_BASE_URL=' + workerBase + '\n');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'worker_base_url=' + workerBase + '\n');
           console.log(JSON.stringify({ account_subdomain: account.subdomain, script_workers_dev_enabled: script.enabled, worker_base: workerBase }));
           NODE
 
@@ -230,7 +232,7 @@ jobs:
         run: node scripts/smoke-vless.mjs
 
       - name: Capture Worker runtime exception details
-        if: failure()
+        if: failure() && steps.route.outputs.worker_base_url != ''
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
