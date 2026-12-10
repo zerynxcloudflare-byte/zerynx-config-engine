@@ -24,6 +24,12 @@ The primary GitHub engine repository is a synchronized source mirror. It is not 
 6. The panel selects from fresh verified route records; expired or unverified records must never be treated as healthy.
 7. Control Hub reads bounded health/capacity/radar/aggregate telemetry. It must not expose raw config URIs, bearer tokens or full subscription secrets.
 
+## VLESS transport profiles
+
+New subscriptions receive eight named client profiles: Balanced, Low Latency, Stable, Mobile Network, Compatibility, Low Overhead, Reconnect Friendly and Fallback. Each profile selects bounded handshake/connect timeouts, WebSocket outbound-buffer backpressure and maximum frame size. The existing numeric profile identifiers 1–8 remain accepted and map to the corresponding named profiles, so previously issued links continue to work.
+
+These are transport-behavior variants, not eight independent geographic servers. Until real, independently reachable route endpoints are registered and verified by the radar, all profiles use the same Worker hostname and Cloudflare edge service. The profile names must not be presented as proof of a separate country/IP or guaranteed speed increase.
+
 ## 1101 and recovery policy
 
 - Separate **liveness** from **readiness**: root/live response, D1 connectivity, schema readiness, and API/data-plane smoke are distinct checks.
