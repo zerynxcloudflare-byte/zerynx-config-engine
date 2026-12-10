@@ -1,7 +1,7 @@
 import { connect } from "cloudflare:sockets";
 import { isAllowedVlessDestination, parseVlessRequest } from "./vless-protocol";
 
-interface VlessEnv { DB?: D1Database; }
+interface VlessEnv { DB?: D1Database; CONNECT_TIMEOUT_MS?: string; HANDSHAKE_TIMEOUT_MS?: string; MAX_FRAME_BYTES?: string; }
 type UsageState = { subscriptionId: string; quotaBytes: number | null; expiresAt: string };
 
 const RESERVATION_CHUNK_BYTES = 8 * 1024 * 1024;
@@ -38,6 +38,11 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
   let usage: UsageState | undefined;
   let initialized = false;
   let closed = false;
+  let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
+  const configuredHandshake = Number(env.HANDSHAKE_TIMEOUT_MS || 12000);
+  const handshakeTimeoutMs = Math.max(3000, Math.min(30000, Number.isFinite(configuredHandshake) ? configuredHandshake : 12000));
+  const configuredFrame = Number(env.MAX_FRAME_BYTES || 2 * 1024 * 1024);
+  const maxFrameBytes = Math.max(65536, Math.min(4 * 1024 * 1024, Number.isFinite(configuredFrame) ? configuredFrame : 2 * 1024 * 1024));
   let shutdownPromise: Promise<void> | undefined;
   let stage = "websocket_setup";
   let uploaded = 0;
@@ -106,6 +111,7 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
     if (shutdownPromise) return shutdownPromise;
     shutdownPromise = (async () => {
       closed = true;
+      if (handshakeTimer) { clearTimeout(handshakeTimer); handshakeTimer = undefined; }
       await releaseUnusedReservation();
       try { await upstream?.close(); } catch {}
       try {
@@ -153,6 +159,8 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
 
   // Pause TCP reads while the client WebSocket has a large outbound queue.
   // This keeps slow mobile links from turning a fast upstream into unbounded memory growth.
+  handshakeTimer = setTimeout(() => { if (!initialized) void shutdown(1008, "handshake timeout"); }, handshakeTimeoutMs);
+
   const waitForClientCapacity = async (): Promise<boolean> => {
     while (!closed && server.readyState === WebSocket.OPEN) {
       const buffered = Number((server as WebSocket & { bufferedAmount?: number }).bufferedAmount || 0);
@@ -207,6 +215,7 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
     writeQueue = writeQueue.then(async () => {
       if (closed) return;
       const bytes = await eventBytes(event.data);
+      if (bytes.byteLength > maxFrameBytes) throw new Error("VLESS_FRAME_TOO_LARGE");
 
       if (!initialized) {
         stage = "parse_vless_header";
@@ -228,11 +237,24 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
 
         stage = "open_outbound_tcp";
         upstream = connect({ hostname: parsed.hostname, port: parsed.port }, { allowHalfOpen: true });
-        await upstream.opened;
+        const configuredConnect = Number(env.CONNECT_TIMEOUT_MS || 8000);
+        const connectTimeoutMs = Math.max(2500, Math.min(15000, Number.isFinite(configuredConnect) ? configuredConnect : 8000));
+        let connectTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            upstream.opened,
+            new Promise<never>((_, reject) => {
+              connectTimer = setTimeout(() => reject(new Error("VLESS_CONNECT_TIMEOUT")), connectTimeoutMs);
+            })
+          ]);
+        } finally {
+          if (connectTimer) clearTimeout(connectTimer);
+        }
         stage = "prepare_tcp_writer";
         writer = upstream.writable.getWriter();
         server.send(new Uint8Array([parsed.version, 0]));
         initialized = true;
+        if (handshakeTimer) { clearTimeout(handshakeTimer); handshakeTimer = undefined; }
 
         if (parsed.payload.byteLength) {
           stage = "write_initial_tcp_payload";
