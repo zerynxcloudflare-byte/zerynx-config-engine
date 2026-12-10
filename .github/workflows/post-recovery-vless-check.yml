@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: zerynx-post-recovery-vless-check
+  group: zerynx-cloudflare-production
   cancel-in-progress: false
 
 jobs:
