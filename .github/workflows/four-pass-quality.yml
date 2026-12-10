@@ -24,6 +24,9 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Validate every GitHub Actions workflow YAML
+        run: |
+          ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.{yml,yaml}").sort.each { |file| YAML.parse_file(file); puts "YAML PASS: #{file}" }'
       - name: TypeScript validation — four independent passes
         run: |
           for pass in 1 2 3 4; do
