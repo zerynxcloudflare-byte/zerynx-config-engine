@@ -8,6 +8,8 @@ on:
       - '.github/workflows/post-recovery-vless-check.yml'
       - '.github/workflows/four-pass-quality.yml'
       - '.github/workflows/deploy.yml'
+      - '.github/workflows/mirror-primary.yml'
+      - '.github/workflows/deploy-vpn-panel.yml'
       - 'docs/**'
       - 'README.md'
       - 'RECOVERY_TRIGGER.txt'
@@ -21,37 +23,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  mirror-primary:
-    if: github.repository == 'zerynxcloudflare-byte/zerynx-config-engine'
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - name: Checkout complete source history
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Mirror exact main branch to the primary GitHub account
-        env:
-          PRIMARY_GITHUB_TOKEN: ${{ secrets.PRIMARY_GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -z "$PRIMARY_GITHUB_TOKEN" ]; then
-            echo "::error::Add PRIMARY_GITHUB_TOKEN to this repository. It must have Contents read/write on ZerynxIT/zerynx-config-engine and Contents read on ZERYNXIT/ZERYNX-VPN."
-            exit 1
-          fi
-          git remote add primary "https://x-access-token:${PRIMARY_GITHUB_TOKEN}@github.com/ZerynxIT/zerynx-config-engine.git"
-          target_sha="$(git ls-remote primary refs/heads/main | awk '{print $1}')"
-          if [ -z "$target_sha" ]; then
-            git push primary HEAD:refs/heads/main
-          else
-            git push --force-with-lease="refs/heads/main:${target_sha}" primary HEAD:refs/heads/main
-          fi
-          echo "Primary-account engine repository now matches this source commit."
-
   deploy:
     if: github.repository == 'zerynxcloudflare-byte/zerynx-config-engine'
-    needs: mirror-primary
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
