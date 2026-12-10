@@ -61,6 +61,7 @@ Cloudflare Worker: zerynx-config-engine
 | GET | `/api/v1/health` | Worker and D1 health |
 | GET | `/api/v1/radar` | Read cached node health results |
 | GET | `/api/v1/capacity` | Read DE/GB plan capacity and active account counts |
+| GET | `/api/v1/admin/overview` | Authenticated aggregate subscription, recent usage, node and profile telemetry (requires `ADMIN_API_TOKEN`) |
 | POST | `/api/v1/admin/nodes` | Authenticated node create/update/disable |
 | GET | `/api/v1/subscriptions/{token}` | Subscription state, expiry and usage |
 | POST | `/api/v1/usage/report` | Authenticated node usage event |
