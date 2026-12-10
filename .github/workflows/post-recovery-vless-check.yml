@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   verify-data-plane:
+    if: github.repository == 'zerynxcloudflare-byte/zerynx-config-engine'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
