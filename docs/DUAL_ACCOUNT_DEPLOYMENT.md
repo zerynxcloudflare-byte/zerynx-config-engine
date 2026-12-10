@@ -7,7 +7,7 @@
 - Public website remains in `ZerynxIT/ZerynxIT.github.io`.
 - Existing VPN panel source remains in `ZerynxIT/ZERYNX-VPN`; no extra generated-output repository is created.
 
-The engine deployment workflow mirrors the complete `main` branch to the primary account with a force-with-lease update. This is intentional: the primary repository is a mirror, not a second independent development line. Make engine changes in the operator repository.
+The dedicated `mirror-primary.yml` workflow mirrors the complete `main` branch to the primary account on every push, including documentation and workflow changes, using a force-with-lease update. This is intentional: the primary repository is a mirror, not a second independent development line. Make engine changes in the operator repository.
 
 ## Required repository settings in the operator repository
 
@@ -26,7 +26,8 @@ The primary GitHub token is never written to source files or printed. Do not use
 
 ## Workflows
 
-- `deploy.yml`: mirrors the engine to the primary GitHub account, then provisions/migrates/tests/deploys the Config Engine. The Cloudflare deploy job is guarded so it runs only in the operator repository.
+- `mirror-primary.yml`: mirrors the complete engine repository to the primary GitHub account on every push.
+- `deploy.yml`: provisions/migrates/tests/deploys the Config Engine. The Cloudflare deploy job is guarded so it runs only in the operator repository.
 - `deploy-vpn-panel.yml`: checks the private panel source every six hours and deploys only when its source revision changes; manual dispatch forces a deployment. It deploys the existing `zerynx-vpn` and `zerynx-control-hub` Worker names, reuses the panel D1, and saves URLs only after live/D1 checks pass.
 - Recovery and post-recovery workflows are also guarded to run only from the operator repository.
 - The panel repository's old Cloudflare deploy and recovery jobs are disabled. Its quality workflow remains available.
