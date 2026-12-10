@@ -18,7 +18,7 @@ test('admin telemetry returns aggregate counters and labels recent activity accu
   const start = source.indexOf('async function adminOverview(');
   const end = source.indexOf('async function upsertNode(', start);
   const implementation = source.slice(start, end);
-  for (const field of ['total', 'active', 'expired', 'disabled', 'recently_active_5m', 'used_bytes', 'finite_quota_bytes', 'configured', 'online', 'enabled']) {
+  for (const field of ['total', 'active', 'expired', 'disabled', 'recently_active_5m', 'recent_activity', 'subscription_ref', 'user_ref', 'used_bytes', 'finite_quota_bytes', 'configured', 'online', 'enabled']) {
     assert.ok(implementation.includes(field), 'missing telemetry field: ' + field);
   }
   assert.match(implementation, /not a live connected-session count/);
