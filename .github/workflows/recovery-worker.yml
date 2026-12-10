@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   rebuild-same-worker-slot:
+    if: github.repository == 'zerynxcloudflare-byte/zerynx-config-engine'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -234,6 +235,6 @@ jobs:
             echo "- Redeployed the existing script in place; no routine script deletion was performed."
             echo "- Reused the existing D1/KV resources; no migrations or subscription mutations."
             echo "- Reapplied optional secrets from GitHub Actions secrets."
-            echo "- Root, D1 health/schema and capacity checks passed.
-            echo "- Real VLESS WebSocket/TCP echo and exact D1 byte metering were tested after recovery.""
+            echo "- Root, D1 health/schema and capacity checks passed."
+            echo "- Real VLESS WebSocket/TCP echo and exact D1 byte metering were tested after recovery."
           } >> "$GITHUB_STEP_SUMMARY"
