@@ -10,7 +10,7 @@ const db = new DatabaseSync(":memory:");
 for (const migration of [
   "0001_init.sql","0002_subscription_capacity.sql","0002_usage_counter_triggers.sql",
   "0003_fix_usage_delete_trigger.sql","0003_plan_invariants.sql","0004_vless_credentials.sql",
-  "0005_capacity_metering_guard.sql","0006_server_plans_vip.sql","0007_germany_display_capacity.sql"
+  "0005_capacity_metering_guard.sql","0006_server_plans_vip.sql","0007_germany_display_capacity.sql","0008_germany_capacity_four_issuable.sql","0009_germany_capacity_full.sql"
 ]) db.exec(readFileSync(resolve(root, "migrations", migration), "utf8"));
 
 const plans = {
@@ -28,10 +28,10 @@ function insertSubscription(id, server = "DE", options = {}) {
     .run(id,"user-"+id,"token-"+id,plans[server].country,server,expires,quota,unlimited?1:0,created);
 }
 
-test("Germany displays five slots but only two real accounts can be issued", () => {
-  insertSubscription("de-0","DE"); insertSubscription("de-1","DE");
-  assert.throws(()=>insertSubscription("de-2","DE"),/SERVER_CAPACITY_REACHED/);
-  assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM subscriptions WHERE server_code='DE' AND status='active'").get().count),2);
+test("Germany capacity is fully available and reflects only real active subscriptions", () => {
+  for(let i=0;i<5;i++)insertSubscription("de-"+i,"DE");
+  assert.throws(()=>insertSubscription("de-over","DE"),/SERVER_CAPACITY_REACHED/);
+  assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM subscriptions WHERE server_code='DE' AND status='active'").get().count),5);
   assert.doesNotThrow(()=>db.prepare("UPDATE subscriptions SET used_bytes=quota_bytes WHERE id=?").run("de-0"));
   db.prepare("DELETE FROM subscriptions WHERE server_code='DE'").run();
 });
