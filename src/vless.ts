@@ -2,11 +2,37 @@ import { connect } from "cloudflare:sockets";
 import { isAllowedVlessDestination, parseVlessRequest } from "./vless-protocol";
 import { getTransportProfile } from "./transport-profiles";
 
-interface VlessEnv { DB?: D1Database; CONNECT_TIMEOUT_MS?: string; HANDSHAKE_TIMEOUT_MS?: string; MAX_FRAME_BYTES?: string; }
+interface VlessEnv { DB?: D1Database; CONNECT_TIMEOUT_MS?: string; HANDSHAKE_TIMEOUT_MS?: string; MAX_FRAME_BYTES?: string; ACCESS_RECHECK_MS?: string; }
 type UsageState = { subscriptionId: string; quotaBytes: number | null; expiresAt: string };
 
 const RESERVATION_CHUNK_BYTES = 8 * 1024 * 1024;
 const CLIENT_BUFFER_POLL_MS = 8;
+const accessCache = new Map<string, { expiresAt: number; active: boolean; pending?: Promise<boolean> }>();
+
+async function subscriptionIsActive(db: D1Database, subscriptionId: string, cacheMs: number): Promise<boolean> {
+  const now = Date.now();
+  const cached = accessCache.get(subscriptionId);
+  if (cached && cached.expiresAt > now) return cached.active;
+  if (cached?.pending) return cached.pending;
+  const pending = db.prepare(
+    "SELECT status, expires_at, quota_bytes, used_bytes FROM subscriptions WHERE id = ? LIMIT 1"
+  ).bind(subscriptionId).first<Record<string, unknown>>().then((row) => {
+    const active = Boolean(row && row.status === "active" &&
+      Date.parse(String(row.expires_at)) > Date.now() &&
+      (row.quota_bytes === null || Number(row.used_bytes || 0) < Number(row.quota_bytes)));
+    accessCache.set(subscriptionId, { expiresAt: Date.now() + cacheMs, active });
+    if (accessCache.size > 4096) {
+      const oldest = accessCache.keys().next().value;
+      if (oldest) accessCache.delete(oldest);
+    }
+    return active;
+  }).catch(() => {
+    accessCache.set(subscriptionId, { expiresAt: Date.now() + cacheMs, active: false });
+    return false;
+  });
+  accessCache.set(subscriptionId, { expiresAt: 0, active: false, pending });
+  return pending;
+}
 
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -39,6 +65,8 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
   let initialized = false;
   let closed = false;
   let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
+  let accessTimer: ReturnType<typeof setInterval> | undefined;
+  const accessCheckMs = Math.max(1000, Math.min(10000, Number(env.ACCESS_RECHECK_MS) || 3000));
   const requestedProfile = new URL(request.url).searchParams.get("profile");
   const transportProfile = getTransportProfile(requestedProfile);
   const configuredHandshake = Number(env.HANDSHAKE_TIMEOUT_MS || transportProfile.handshakeTimeoutMs);
@@ -62,6 +90,12 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
   // limit global across concurrent TCP sessions, not merely per WebSocket.
   const reserveQuota = async (requested: number): Promise<number> => {
     if (!usage || requested <= 0) return 0;
+    // Re-check the subscription before using even previously reserved bytes.
+    // The short shared cache limits D1 load while making revocation effective quickly.
+    if (!await subscriptionIsActive(env.DB!, usage.subscriptionId, accessCheckMs)) {
+      await shutdown(4003, "subscription expired or revoked");
+      return 0;
+    }
     if (Date.parse(usage.expiresAt) <= Date.now()) return 0;
     if (reservedRemaining < requested) {
       const needed = requested - reservedRemaining;
@@ -117,6 +151,7 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
     shutdownPromise = (async () => {
       closed = true;
       if (handshakeTimer) { clearTimeout(handshakeTimer); handshakeTimer = undefined; }
+      if (accessTimer) { clearInterval(accessTimer); accessTimer = undefined; }
       await releaseUnusedReservation();
       try { await upstream?.close(); } catch {}
       try {
@@ -239,6 +274,12 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
           quotaBytes: row.quota_bytes === null ? null : Number(row.quota_bytes),
           expiresAt: String(row.expires_at)
         };
+        accessTimer = setInterval(() => {
+          if (closed || !usage) return;
+          void subscriptionIsActive(env.DB!, usage.subscriptionId, accessCheckMs)
+            .then((active) => { if (!active && !closed) return shutdown(4003, "subscription expired or revoked"); })
+            .catch(() => shutdown(1011, "subscription status unavailable"));
+        }, accessCheckMs);
 
         stage = "open_outbound_tcp";
         upstream = connect({ hostname: parsed.hostname, port: parsed.port }, { allowHalfOpen: true });
