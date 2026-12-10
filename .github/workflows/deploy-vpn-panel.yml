@@ -107,13 +107,28 @@ jobs:
             fi
           done
 
-      - name: Deploy dedicated Control Hub Worker
+      - name: Deploy dedicated Control Hub Worker with bounded rate-limit retry
         if: steps.source.outputs.changed == 'true'
         working-directory: panel
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-        run: npx wrangler deploy --config wrangler.hub.toml
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            set +e
+            npx wrangler deploy --config wrangler.hub.toml 2>&1 | tee /tmp/zerynx-hub-deploy.log
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if grep -Eqi '10429|rate.?limited|too many requests' /tmp/zerynx-hub-deploy.log && [ "$attempt" -lt 3 ]; then
+              wait=$((attempt * 15))
+              echo "Cloudflare rate limit detected; retrying Control Hub deployment after ${wait}s."
+              sleep "$wait"
+            else
+              exit "$status"
+            fi
+          done
 
       - name: Configure Config Engine telemetry secret on both panel Workers
         if: steps.source.outputs.changed == 'true' && env.CONFIG_ENGINE_ADMIN_TOKEN != ''
