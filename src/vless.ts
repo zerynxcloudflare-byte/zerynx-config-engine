@@ -1,11 +1,11 @@
 import { connect } from "cloudflare:sockets";
 import { isAllowedVlessDestination, parseVlessRequest } from "./vless-protocol";
+import { getTransportProfile } from "./transport-profiles";
 
 interface VlessEnv { DB?: D1Database; CONNECT_TIMEOUT_MS?: string; HANDSHAKE_TIMEOUT_MS?: string; MAX_FRAME_BYTES?: string; }
 type UsageState = { subscriptionId: string; quotaBytes: number | null; expiresAt: string };
 
 const RESERVATION_CHUNK_BYTES = 8 * 1024 * 1024;
-const CLIENT_BUFFER_HIGH_WATER_BYTES = 1024 * 1024;
 const CLIENT_BUFFER_POLL_MS = 8;
 
 async function sha256(value: string): Promise<string> {
@@ -39,10 +39,15 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
   let initialized = false;
   let closed = false;
   let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
-  const configuredHandshake = Number(env.HANDSHAKE_TIMEOUT_MS || 12000);
-  const handshakeTimeoutMs = Math.max(3000, Math.min(30000, Number.isFinite(configuredHandshake) ? configuredHandshake : 12000));
-  const configuredFrame = Number(env.MAX_FRAME_BYTES || 2 * 1024 * 1024);
-  const maxFrameBytes = Math.max(65536, Math.min(4 * 1024 * 1024, Number.isFinite(configuredFrame) ? configuredFrame : 2 * 1024 * 1024));
+  const requestedProfile = new URL(request.url).searchParams.get("profile");
+  const transportProfile = getTransportProfile(requestedProfile);
+  const configuredHandshake = Number(env.HANDSHAKE_TIMEOUT_MS || transportProfile.handshakeTimeoutMs);
+  const handshakeTimeoutMs = Math.max(3000, Math.min(30000, Number.isFinite(configuredHandshake) ? configuredHandshake : transportProfile.handshakeTimeoutMs));
+  const configuredFrame = Number(env.MAX_FRAME_BYTES || transportProfile.maxFrameBytes);
+  const maxFrameBytes = Math.max(65536, Math.min(4 * 1024 * 1024, Number.isFinite(configuredFrame) ? configuredFrame : transportProfile.maxFrameBytes));
+  const configuredConnect = Number(env.CONNECT_TIMEOUT_MS || transportProfile.connectTimeoutMs);
+  const connectTimeoutMs = Math.max(2500, Math.min(15000, Number.isFinite(configuredConnect) ? configuredConnect : transportProfile.connectTimeoutMs));
+  const clientBufferHighWaterBytes = transportProfile.clientBufferHighWaterBytes;
   let shutdownPromise: Promise<void> | undefined;
   let stage = "websocket_setup";
   let uploaded = 0;
@@ -164,7 +169,7 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
   const waitForClientCapacity = async (): Promise<boolean> => {
     while (!closed && server.readyState === WebSocket.OPEN) {
       const buffered = Number((server as WebSocket & { bufferedAmount?: number }).bufferedAmount || 0);
-      if (buffered < CLIENT_BUFFER_HIGH_WATER_BYTES) return true;
+      if (buffered < clientBufferHighWaterBytes) return true;
       await new Promise<void>((resolve) => setTimeout(resolve, CLIENT_BUFFER_POLL_MS));
     }
     return false;
@@ -237,8 +242,6 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
 
         stage = "open_outbound_tcp";
         upstream = connect({ hostname: parsed.hostname, port: parsed.port }, { allowHalfOpen: true });
-        const configuredConnect = Number(env.CONNECT_TIMEOUT_MS || 8000);
-        const connectTimeoutMs = Math.max(2500, Math.min(15000, Number.isFinite(configuredConnect) ? configuredConnect : 8000));
         let connectTimer: ReturnType<typeof setTimeout> | undefined;
         try {
           await Promise.race([
