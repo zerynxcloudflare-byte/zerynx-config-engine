@@ -1,3 +1,4 @@
+import { TRANSPORT_PROFILES } from "./transport-profiles";
 interface Env {
   DB?: D1Database;
   APP_ENV?: string;
@@ -363,7 +364,7 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
   const clientUuid=crypto.randomUUID(),tokenHash=await sha256(token),uuidHash=await sha256(clientUuid.toLowerCase());
   const host=new URL(request.url).hostname,tag=({DE:"Germany",GB:"UK",US:"USA",TR:"Türkiye"} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
-  const configUris=Array.from({length:8},(_,i)=>"vless://"+clientUuid+"@"+host+":443?encryption=none&security=tls&sni="+encodeURIComponent(host)+"&type=ws&host="+encodeURIComponent(host)+"&path="+encodeURIComponent("/api/v1/connect?profile="+(i+1))+"#ZERYNX-"+tag+"-"+String(i+1).padStart(2,"0"));
+  const configUris=TRANSPORT_PROFILES.map((profile)=>"vless://"+clientUuid+"@"+host+":443?encryption=none&security=tls&sni="+encodeURIComponent(host)+"&type=ws&host="+encodeURIComponent(host)+"&path="+encodeURIComponent("/api/v1/connect?profile="+profile.id)+"#ZERYNX-"+tag+"-"+profile.label.replace(/[^A-Za-z0-9]+/g,"-"));
   // country_code is a legacy column constrained by the original schema to DE/GB.
   // server_code is the authoritative field for all four current plans.
   const countryCode=serverCode==="DE"?"DE":"GB",planCode=plan.quotaGb+"GB";
