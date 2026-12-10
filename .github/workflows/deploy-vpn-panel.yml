@@ -131,13 +131,17 @@ jobs:
           done
 
       - name: Configure Config Engine telemetry secret on both panel Workers
-        if: steps.source.outputs.changed == 'true' && env.CONFIG_ENGINE_ADMIN_TOKEN != ''
+        if: steps.source.outputs.changed == 'true'
         working-directory: panel
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CONFIG_ENGINE_ADMIN_TOKEN: ${{ secrets.CONFIG_ENGINE_ADMIN_TOKEN }}
         run: |
+          if [ -z "$CONFIG_ENGINE_ADMIN_TOKEN" ]; then
+            echo "::warning::CONFIG_ENGINE_ADMIN_TOKEN is not configured; basic panel health remains available but detailed engine telemetry will be unavailable."
+            exit 0
+          fi
           printf '%s' "$CONFIG_ENGINE_ADMIN_TOKEN" | npx wrangler secret put CONFIG_ENGINE_ADMIN_TOKEN --config wrangler.toml
           printf '%s' "$CONFIG_ENGINE_ADMIN_TOKEN" | npx wrangler secret put CONFIG_ENGINE_ADMIN_TOKEN --config wrangler.hub.toml
 
