@@ -18,12 +18,44 @@ export function parseVlessRequest(input:Uint8Array):VlessRequest {
  return {version,uuid,hostname,port,payload:input.subarray(offset)};
 }
 export function isAllowedVlessDestination(hostname:string,port:number):boolean {
- const ports=new Set([80,443,2052,2082,2083,2086,2095,2096,8080,8081,8443,8888,5222,5223,5228,10000,4242,4243]);if(!ports.has(port))return false;
- const h=hostname.toLowerCase().replace(/^\[|\]$/g,"");
- if(!h||h==="localhost"||h.endsWith(".localhost")||h.endsWith(".local")||h.endsWith(".internal"))return false;
- const p=h.split(".");
- if(p.length===4&&p.every(x=>/^\d{1,3}$/.test(x)&&Number(x)<=255)){const [a,b]=p.map(Number);if(a===0||a===10||a===127||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127)||a>=224)return false;}
- if(h.includes(":")){if(h==="::"||h==="::1"||h.startsWith("fc")||h.startsWith("fd")||h.startsWith("fe8")||h.startsWith("fe9")||h.startsWith("fea")||h.startsWith("feb")||h.startsWith("ff")||h.startsWith("::ffff:"))return false;}
- else if(!h.includes("."))return false;
- return true;
+ const ports=new Set([80,443,2052,2082,2083,2086,2095,2096,8080,8081,8443,8888,5222,5223,5228,10000,4242,4243]);
+ if(!Number.isInteger(port)||!ports.has(port))return false;
+ const h=String(hostname||"").trim().toLowerCase().replace(/^\\[|\\]$/g,"");
+ if(!h||h.length>253||/[\\s/?#@]/.test(h))return false;
+ if(h.includes(":")){
+  const groups=h.split(":");
+  if(groups.length!==8||groups.some(group=>!/^[0-9a-f]{1,4}$/.test(group)))return false;
+  const n=groups.map(group=>parseInt(group,16));
+  if(n.every(x=>x===0)||(n.slice(0,7).every(x=>x===0)&&n[7]===1))return false;
+  if((n[0]&0xfe00)===0xfc00||(n[0]&0xffc0)===0xfe80||(n[0]&0xffc0)===0xfec0||(n[0]&0xff00)===0xff00)return false;
+  if(n.slice(0,6).every(x=>x===0))return false;
+  if(n[0]===0x2001&&(n[1]&0xfe00)===0)return false;
+  if(n[0]===0x2002)return false;
+  if(n[0]===0x3fff&&(n[1]&0xf000)===0)return false;
+  if(n[0]===0x0064&&n[1]===0xff9b&&n.slice(2,6).every(x=>x===0)){
+   const mapped=[n[6]>>>8,n[6]&255,n[7]>>>8,n[7]&255];
+   return isAllowedVlessDestination(mapped.join("."),port);
+  }
+  if(n.slice(0,5).every(x=>x===0)&&n[5]===0xffff){
+   const mapped=[n[6]>>>8,n[6]&255,n[7]>>>8,n[7]&255];
+   return isAllowedVlessDestination(mapped.join("."),port);
+  }
+  return (n[0]&0xe000)===0x2000;
+ }
+ const parts=h.split(".");
+ if(parts.length===4&&parts.every(x=>/^\\d{1,3}$/.test(x))){
+  if(parts.some(x=>Number(x)>255||String(Number(x))!==x))return false;
+  const [a,b,c]=parts.map(Number);
+  return !(a===0||a===10||a===127||a>=224||
+   (a===100&&b>=64&&b<=127)||(a===169&&b===254)||
+   (a===172&&b>=16&&b<=31)||(a===192&&(b===0||b===168))||
+   (a===192&&b===31&&c===196)||(a===192&&b===52&&c===193)||
+   (a===192&&b===88&&c===99)||(a===192&&b===175&&c===48)||
+   (a===198&&(b===18||b===19||(b===51&&c===100)))||
+   (a===203&&b===0&&c===113));
+ }
+ if(h.endsWith(".")||h.includes(".."))return false;
+ if(["localhost","local","internal","test","invalid","example"].some(s=>h===s||h.endsWith("."+s)))return false;
+ const labels=h.split(".");
+ return labels.length>=2&&labels.every(label=>label.length>0&&label.length<=63&&/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label));
 }
