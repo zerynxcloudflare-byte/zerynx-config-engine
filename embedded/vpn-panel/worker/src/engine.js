@@ -8,6 +8,8 @@ export const ROUTE_PROFILES = Object.freeze({
   balanced: Object.freeze({ interval: 120, tolerance: 50, singboxInterval: '5m' }),
   weak_network: Object.freeze({ interval: 180, tolerance: 100, singboxInterval: '3m' }),
   low_latency: Object.freeze({ interval: 60, tolerance: 25, singboxInterval: '1m' }),
+  stable: Object.freeze({ interval: 180, tolerance: 75, singboxInterval: '3m' }),
+  mobile: Object.freeze({ interval: 150, tolerance: 90, singboxInterval: '2m' }),
 });
 
 export function normalizeRouteProfile(value) {
