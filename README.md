@@ -33,6 +33,10 @@ After these one-time values are configured, pushing to `main` or manually runnin
 
 If the Cloudflare API token or account ID is missing, the workflow stops before provisioning and reports which setting is missing. Resource creation is idempotent: reruns reuse resources with the expected names.
 
+## Protocol and destination security
+
+The VLESS TCP relay validates destination ports and rejects malformed hostnames, private/reserved IPv4 ranges, non-global IPv6 ranges, IPv4-mapped IPv6 destinations that resolve to non-public IPv4, and special-purpose transition ranges before opening an outbound socket. Regression tests cover these cases. The relay is TCP over WebSocket/TLS; it does not claim general UDP/QUIC support.
+
 ## Architecture
 
 ```text
