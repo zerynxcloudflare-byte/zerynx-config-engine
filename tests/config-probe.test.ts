@@ -42,6 +42,13 @@ test("probe constructs a valid bounded VLESS TCP request for its fixed test dest
   assert.equal(parsed.uuid, uuid);
   assert.equal(parsed.hostname, "example.com");
   assert.equal(parsed.port, 80);
-  assert.ok(new TextDecoder().decode(parsed.payload).startsWith("HEAD / HTTP/1.1"));
+  assert.ok(new TextDecoder().decode(parsed.payload).includes("Host: example.com"));
+  const youtubePacket = parseVlessRequest(buildVlessProbePacket(uuid, "www.youtube.com"));
+  assert.equal(youtubePacket.hostname, "www.youtube.com");
+  assert.ok(new TextDecoder().decode(youtubePacket.payload).includes("Host: www.youtube.com"));
+  const telegramPacket = parseVlessRequest(buildVlessProbePacket(uuid, "telegram.org"));
+  assert.equal(telegramPacket.hostname, "telegram.org");
   assert.throws(() => buildVlessProbePacket("bad-uuid"), /UUID/);
+  assert.throws(() => buildVlessProbePacket(uuid, "127.0.0.1"), /TARGET/);
+  assert.throws(() => buildVlessProbePacket(uuid, "localhost"), /TARGET/);
 });
