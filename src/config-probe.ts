@@ -87,13 +87,18 @@ export function validateConfigFeed(encodedFeed: string, engineHost: string) {
   return { valid: true as const, count: profiles.length, profiles, warnings };
 }
 
-export function buildVlessProbePacket(uuid: string): Uint8Array {
+export function buildVlessProbePacket(uuid: string, targetHost = "example.com"): Uint8Array {
   const normalized = String(uuid || "").toLowerCase().replaceAll("-", "");
   if (!/^[0-9a-f]{32}$/.test(normalized)) throw new TypeError("INVALID_PROBE_UUID");
+  const hostname = String(targetHost || "").trim().toLowerCase();
+  if (hostname.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname) ||
+      hostname === "localhost" || hostname.endsWith(".local")) {
+    throw new TypeError("INVALID_PROBE_TARGET");
+  }
   const uuidBytes = new Uint8Array(16);
   for (let i = 0; i < 16; i++) uuidBytes[i] = Number.parseInt(normalized.slice(i * 2, i * 2 + 2), 16);
-  const domain = new TextEncoder().encode("example.com");
-  const payload = new TextEncoder().encode("HEAD / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
+  const domain = new TextEncoder().encode(hostname);
+  const payload = new TextEncoder().encode("HEAD / HTTP/1.1\r\nHost: " + hostname + "\r\nConnection: close\r\n\r\n");
   const packet = new Uint8Array(1 + 16 + 1 + 1 + 2 + 1 + 1 + domain.length + payload.length);
   let offset = 0;
   packet[offset++] = 0;
@@ -169,10 +174,10 @@ async function testVlessTunnel(uri: string, targetHost: string, timeoutMs = 4000
     });
     socket.send(buildVlessProbePacket(config.username, targetHost));
     const statusLine = await statusPromise;
-    socket.close(1000, "probe complete");
+    socket.close(1000);
     return { ok: true, status_line: statusLine, latency_ms: Date.now() - started };
   } catch (error) {
-    try { socket.close(1011, "probe failed"); } catch {}
+    try { socket.close(1011); } catch {}
     throw error;
   }
 }
