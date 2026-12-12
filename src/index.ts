@@ -347,6 +347,24 @@ async function adminSubscriptions(request: Request, env: Env): Promise<Response>
     return json({ ok: false, error: "ADMIN_SUBSCRIPTIONS_QUERY_FAILED" }, 503);
   }
 }
+async function adminEvents(request: Request, env: Env): Promise<Response> {
+  if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+  const db = dbUnavailable(env); if (db) return db;
+  const rawLimit = Number(new URL(request.url).searchParams.get("limit") || 50);
+  const limit = Math.max(1, Math.min(100, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 50));
+  try {
+    const result = await env.DB!.prepare(
+      "SELECT id, event_type, subject_id, detail_json, created_at FROM audit_events ORDER BY created_at DESC LIMIT ?"
+    ).bind(limit).all<Record<string, unknown>>();
+    return json({ ok: true, events: (result.results || []).map(row => ({
+      event_ref: String(row.id || "").slice(-8), event_type: String(row.event_type || "unknown"),
+      subject_ref: row.subject_id ? String(row.subject_id).slice(-8) : null,
+      detail: String(row.detail_json || "").slice(0, 240), created_at: String(row.created_at || "")
+    })) });
+  } catch {
+    return json({ ok: false, error: "ADMIN_EVENTS_QUERY_FAILED" }, 503);
+  }
+}
 async function adminNodes(request: Request, env: Env): Promise<Response> {
   if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
   const db = dbUnavailable(env); if (db) return db;
@@ -639,6 +657,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (path === "/api/v1/admin/overview" && request.method === "GET") return adminOverview(request, env);
   if (path === "/api/v1/admin/subscriptions" && request.method === "GET") return adminSubscriptions(request, env);
   if (path === "/api/v1/admin/nodes" && request.method === "GET") return adminNodes(request, env);
+  if (path === "/api/v1/admin/events" && request.method === "GET") return adminEvents(request, env);
   const revokeMatch = path.match(/^\/api\/v1\/admin\/subscriptions\/([A-Za-z0-9_-]+)\/revoke$/);
   if (revokeMatch && request.method === "POST") return revokeAdminSubscription(request, env, revokeMatch[1]);
   if (path === "/api/v1/capacity" && request.method === "GET") return capacity(env);
