@@ -1,11 +1,15 @@
 import { TRANSPORT_PROFILES } from "./transport-profiles";
 import { buildTransportConfigs } from "./config-generator";
 import { adminDashboard } from "./admin-dashboard";
+import { EMBEDDED_PANEL_HTML, EMBEDDED_PANEL_LOGO } from "./embedded-panel-assets";
+// @ts-ignore -- vendored JavaScript Worker source is bundled with Wrangler.
+import embeddedPanelWorker from "../embedded/vpn-panel/worker/src/index.js";
 interface Env {
   DB?: D1Database;
   APP_ENV?: string;
   ALLOWED_ORIGINS?: string;
   ADMIN_API_TOKEN?: string;
+  PANEL_BOOTSTRAP_PASSWORD?: string;
   USAGE_INGEST_TOKEN?: string;
   RATE_LIMIT?: KVNamespace;
   BOT_STATE?: KVNamespace;
@@ -682,10 +686,20 @@ async function handle(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
       const url = new URL(request.url);
       const normalizedPath = url.pathname.replace(/\/+$/, "") || "/";
+      if ((normalizedPath === "/panel" || normalizedPath === "/panel/") && request.method === "GET") {
+        return new Response(EMBEDDED_PANEL_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+      }
+      if (normalizedPath === "/panel/assets/logo.svg" && request.method === "GET") {
+        return new Response(EMBEDDED_PANEL_LOGO, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" } });
+      }
+      if (normalizedPath.startsWith("/panel/api/") || normalizedPath.startsWith("/panel/sub/") ||
+          normalizedPath === "/panel/vless" || normalizedPath.startsWith("/panel/vless/")) {
+        return await embeddedPanelWorker.fetch(request, env, ctx);
+      }
       if (normalizedPath === "/api/v1/connect") {
         const { handleVlessWebSocket } = await import("./vless");
         return await handleVlessWebSocket(request, env);
