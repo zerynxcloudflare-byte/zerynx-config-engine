@@ -92,7 +92,7 @@ export function buildVlessProbePacket(uuid: string, targetHost = "example.com"):
   if (!/^[0-9a-f]{32}$/.test(normalized)) throw new TypeError("INVALID_PROBE_UUID");
   const hostname = String(targetHost || "").trim().toLowerCase();
   if (hostname.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname) ||
-      hostname === "localhost" || hostname.endsWith(".local")) {
+      hostname === "localhost" || hostname.endsWith(".local") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname)) {
     throw new TypeError("INVALID_PROBE_TARGET");
   }
   const uuidBytes = new Uint8Array(16);
