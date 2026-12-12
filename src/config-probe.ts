@@ -7,6 +7,36 @@ interface ProbeEnv {
   PROBE_TOKEN?: string;
 }
 
+function constantTimeEqual(left: string, right: string): boolean {
+  const a = new TextEncoder().encode(left);
+  const b = new TextEncoder().encode(right);
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+async function readBoundedBody(request: Request, limit: number): Promise<string | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(bytes);
+}
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -158,12 +188,11 @@ export default {
     if (request.method !== "POST" || url.pathname !== "/probe") return json({ ok: false, error: "NOT_FOUND" }, 404);
     const secret = String(env.PROBE_TOKEN || "");
     const auth = request.headers.get("Authorization") || "";
-    if (!secret || !auth.startsWith("Bearer ") || auth.slice(7).trim() !== secret) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+    if (secret.length < 32) return json({ ok: false, error: "PROBE_TOKEN_NOT_CONFIGURED" }, 503);
+    if (!auth.startsWith("Bearer ") || !constantTimeEqual(auth.slice(7).trim(), secret)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
     if (!env.ENGINE_BASE_URL) return json({ ok: false, error: "ENGINE_BASE_URL_NOT_CONFIGURED" }, 503);
-    const length = Number(request.headers.get("Content-Length") || 0);
-    if (length > 2048) return json({ ok: false, error: "BODY_TOO_LARGE" }, 413);
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > 2048) return json({ ok: false, error: "BODY_TOO_LARGE" }, 413);
+    const raw = await readBoundedBody(request, 2048);
+    if (raw === null) return json({ ok: false, error: "BODY_TOO_LARGE" }, 413);
     let body: Record<string, unknown>;
     try {
       const parsed: unknown = JSON.parse(raw);
