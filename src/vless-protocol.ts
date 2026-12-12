@@ -18,9 +18,9 @@ export function parseVlessRequest(input:Uint8Array):VlessRequest {
  return {version,uuid,hostname,port,payload:input.subarray(offset)};
 }
 export function isAllowedVlessDestination(hostname:string,port:number):boolean {
- const ports=new Set([80,443,2052,2082,2083,2086,2095,2096,8080,8081,8443,8888,5222,5223,5228,10000,4242,4243]);
+ const ports=new Set([80,443,2052,2053,2082,2083,2086,2095,2096,8080,8081,8443,8888,5222,5223,5228,10000,4242,4243]);
  if(!Number.isInteger(port)||!ports.has(port))return false;
- const h=String(hostname||"").trim().toLowerCase().replace(/^\\[|\\]$/g,"");
+ const h=String(hostname||"").trim().toLowerCase();
  if(!h||h.length>253||/[\\s/?#@]/.test(h))return false;
  if(h.includes(":")){
   const groups=h.split(":");
@@ -43,7 +43,7 @@ export function isAllowedVlessDestination(hostname:string,port:number):boolean {
   return (n[0]&0xe000)===0x2000;
  }
  const parts=h.split(".");
- if(parts.length===4&&parts.every(x=>/^\\d{1,3}$/.test(x))){
+ if(parts.length===4&&parts.every(x=>/^\d{1,3}$/.test(x))){
   if(parts.some(x=>Number(x)>255||String(Number(x))!==x))return false;
   const [a,b,c]=parts.map(Number);
   return !(a===0||a===10||a===127||a>=224||
