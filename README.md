@@ -121,3 +121,17 @@ The current repository is a hardened control-plane foundation. It is not yet a p
 ## Runtime verification
 
 Production deployment is gated by independent Worker startup, D1 binding, subscription lifecycle, and VLESS WebSocket/TCP echo checks. A configuration is considered usable only after the deployed Worker completes the end-to-end tunnel test and confirms byte accounting. Production checks validate the actual API and D1 health before any tunnel is considered ready. Release is gated by route verification, API and D1 health, temporary subscription creation, subscription-link retrieval, VLESS WebSocket handshake, raw TCP echo, and exact usage metering, with opt-in request tracing and Cloudflare error-code capture and request tracing for failures, with production health, subscription creation, CORS, VLESS TCP echo and byte metering tested on the same Worker endpoint used by the website, with control-plane startup isolated from VLESS.
+
+
+## پنل مدیریتی ZERYNX
+
+پس از تنظیم secret با نام `ADMIN_API_TOKEN` روی Worker، داشبورد مدیریتی از مسیر `/admin` در دسترس است. توکن در فرم اتصال وارد می‌شود و فقط در حافظه همان صفحه می‌ماند؛ در URL یا Local Storage ذخیره نمی‌شود.
+
+APIهای مدیریتی احراز هویت‌شده:
+- `GET /api/v1/admin/overview`: آمار کلی اشتراک‌ها، مصرف ثبت‌شده، پروفایل‌ها و گره‌ها.
+- `GET /api/v1/admin/subscriptions?limit=50&status=active&q=...`: فهرست محدود و قابل جست‌وجوی اشتراک‌ها.
+- `POST /api/v1/admin/subscriptions/{id}/revoke`: لغو دسترسی و حذف اعتبارنامه‌ها و پروفایل‌های همان اشتراک.
+- `GET /api/v1/admin/nodes`: وضعیت گره‌های ثبت‌شده.
+- `POST /api/v1/admin/nodes`: ثبت یا به‌روزرسانی گره.
+
+لغو اشتراک برگشت‌پذیر نیست؛ رکورد اصلی برای ممیزی باقی می‌ماند، اما پروفایل و اعتبارنامه قابل استفاده آن حذف می‌شوند. «فعال در ۵ دقیقه اخیر» بر اساس گزارش مصرف است و اتصال زنده محسوب نمی‌شود.
