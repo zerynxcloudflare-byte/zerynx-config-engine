@@ -2,7 +2,7 @@
 
 Independent Cloudflare Worker API for the ZERYNX public Config Center.
 
-This repository contains the Worker control plane, D1 schema, KV namespaces, node radar, subscription metadata and usage accounting. It does **not** pretend that a Worker is a VPN dataplane: a real, authorized VPN node/provisioner must be connected before usable client configurations can be issued.
+This repository contains the Worker control plane, D1 schema, KV namespaces, node radar, subscription metadata and usage accounting. It includes a VLESS-over-WebSocket/TLS TCP relay and a server-side configuration issuer. It does not claim general UDP/QUIC support, a dedicated country exit, or a separately provisioned VPN node where none is configured.
 
 ## Deployment automation
 
@@ -115,8 +115,14 @@ Local development uses `wrangler.toml`; production deployment uses the generated
 
 ## Important production boundary
 
-The current repository is a hardened control-plane foundation. It is not yet a production VPN service: no Cloudflare-native protocol relay, client configuration issuer or authoritative traffic meter is connected. The create-config route intentionally refuses to return fake or non-working configurations. The target architecture is Cloudflare-first and does not assume a separate VPS; however, supported TCP/UDP transports, egress behavior, and country-exit claims must be validated against Cloudflare runtime limits before public launch. The database enforces a maximum of 25 active subscriptions per country, fixed quotas (DE 100 GiB, GB 50 GiB), seven-day validity, and no more than eight profiles per subscription. The public capacity endpoint reports plan availability but does not enable issuance.
+The Worker implements a VLESS WebSocket/TLS TCP relay and issues profile-specific client URIs for that relay. Each URI is structurally validated before it is persisted. This is not a promise of UDP/QUIC support, a dedicated geographic exit, or universally low latency: egress location follows the actual Cloudflare runtime path, and end-to-end availability still depends on the deployed Worker, D1 bindings, runtime limits and client network.
 
+The standalone Persian ZERYNX-VPN panel is copied into this repository under `embedded/vpn-panel/` and mounted at `/panel`. It shares this Worker and D1 binding while keeping its own `zx_*` tables. Site-only adapters live in this repository; the independent panel repository is not fetched at build time or runtime. Set the Worker secret `PANEL_BOOTSTRAP_PASSWORD` (minimum 8 characters) before using `/panel`; site Control Hub integration uses the existing `ADMIN_API_TOKEN` secret. The database enforces a maximum of 25 active subscriptions per country, fixed quotas (DE 100 GiB, GB 50 GiB), seven-day validity, and no more than eight profiles per subscription. The public capacity endpoint reports plan availability but does not enable issuance.
+
+
+## Dedicated configuration probe Worker
+
+A separate, non-deploying probe Worker is defined by `wrangler.probe.toml` and implemented in `src/config-probe.ts`. Configure `ENGINE_BASE_URL` and set the `PROBE_TOKEN` Worker secret before use. `POST /probe` accepts a subscription token and verifies the live engine health endpoint, active subscription feed, VLESS URI headers, TLS/SNI/Host alignment, Chrome fingerprint, HTTP/1.1 ALPN, supported profile path, uniqueness and profile count. It never accepts a caller-supplied target URL. After structural validation, it opens a bounded outbound WebSocket to the engine and sends a minimal VLESS TCP `HEAD` request to the fixed public test target `example.com:80`. It reports a tunnel pass only after receiving an HTTP status line. This small probe request is counted as subscription traffic; it never accepts a caller-supplied destination.
 
 ## Runtime verification
 

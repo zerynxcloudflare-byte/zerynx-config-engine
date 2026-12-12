@@ -28,5 +28,11 @@ jobs:
         run: npm run typecheck
       - name: Unit and security tests
         run: npm test
+      - name: Validate embedded panel JavaScript modules
+        run: |
+          set -euo pipefail
+          for file in embedded/vpn-panel/worker/src/*.js; do node --check "$file"; done
       - name: Wrangler bundle dry-run
         run: npx wrangler deploy --dry-run --outdir /tmp/zerynx-config-engine-build
+      - name: Config probe Worker bundle dry-run
+        run: npx wrangler deploy --dry-run --config wrangler.probe.toml --outdir /tmp/zerynx-config-probe-build
