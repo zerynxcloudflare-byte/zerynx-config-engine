@@ -21,7 +21,7 @@ export function isAllowedVlessDestination(hostname:string,port:number):boolean {
  const ports=new Set([80,443,2052,2053,2082,2083,2086,2095,2096,8080,8081,8443,8888,5222,5223,5228,10000,4242,4243]);
  if(!Number.isInteger(port)||!ports.has(port))return false;
  const h=String(hostname||"").trim().toLowerCase();
- if(!h||h.length>253||/[\\s/?#@]/.test(h))return false;
+ if(!h||h.length>253||/[\s/?#@]/.test(h))return false;
  if(h.includes(":")){
   const groups=h.split(":");
   if(groups.length!==8||groups.some(group=>!/^[0-9a-f]{1,4}$/.test(group)))return false;
