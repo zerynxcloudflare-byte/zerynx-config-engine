@@ -117,12 +117,19 @@ async function testVlessTunnel(uri: string, timeoutMs = 7000): Promise<{ ok: tru
   const inner = new URL(config.searchParams.get("path") || "", "https://" + config.hostname);
   const endpoint = new URL(inner.pathname + inner.search, "https://" + config.hostname);
   const started = Date.now();
-  const response = await fetch(endpoint.toString(), {
-    method: "GET",
-    headers: { Upgrade: "websocket" },
-    redirect: "error",
-    signal: AbortSignal.timeout(5000)
-  });
+  const handshakeAbort = new AbortController();
+  const handshakeTimer = setTimeout(() => handshakeAbort.abort(), 5000);
+  let response: Response;
+  try {
+    response = await fetch(endpoint.toString(), {
+      method: "GET",
+      headers: { Upgrade: "websocket" },
+      redirect: "error",
+      signal: handshakeAbort.signal
+    });
+  } finally {
+    clearTimeout(handshakeTimer);
+  }
   const socket = (response as Response & { webSocket?: WebSocket | null }).webSocket;
   if (response.status !== 101 || !socket) throw new Error("VLESS_WEBSOCKET_HANDSHAKE_FAILED_" + response.status);
   socket.binaryType = "arraybuffer";
