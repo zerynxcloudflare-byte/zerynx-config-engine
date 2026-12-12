@@ -64,7 +64,7 @@ export function buildVlessProbePacket(uuid: string): Uint8Array {
   const uuidBytes = new Uint8Array(16);
   for (let i = 0; i < 16; i++) uuidBytes[i] = Number.parseInt(normalized.slice(i * 2, i * 2 + 2), 16);
   const domain = new TextEncoder().encode("example.com");
-  const payload = new TextEncoder().encode("HEAD / HTTP/1.1\\r\\nHost: example.com\\r\\nConnection: close\\r\\n\\r\\n");
+  const payload = new TextEncoder().encode("HEAD / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n");
   const packet = new Uint8Array(1 + 16 + 1 + 1 + 2 + 1 + 1 + domain.length + payload.length);
   let offset = 0;
   packet[offset++] = 0;
@@ -95,11 +95,11 @@ async function testVlessTunnel(uri: string, timeoutMs = 7000): Promise<{ ok: tru
     signal: AbortSignal.timeout(5000)
   });
   const socket = (response as Response & { webSocket?: WebSocket | null }).webSocket;
-  if (!response.ok || !socket) throw new Error("VLESS_WEBSOCKET_HANDSHAKE_FAILED_" + response.status);
+  if (response.status !== 101 || !socket) throw new Error("VLESS_WEBSOCKET_HANDSHAKE_FAILED_" + response.status);
   socket.binaryType = "arraybuffer";
   socket.accept({ allowHalfOpen: true });
   try {
-    socket.send(buildVlessProbePacket(config.username));
+    const statusPromise = new Promise<string>((resolve, reject) => {
     const statusLine = await new Promise<string>((resolve, reject) => {
       let received = new Uint8Array(0);
       let settled = false;
@@ -120,11 +120,13 @@ async function testVlessTunnel(uri: string, timeoutMs = 7000): Promise<{ ok: tru
           const combined = new Uint8Array(received.length + chunk.length);
           combined.set(received); combined.set(chunk, received.length); received = combined;
           const text = new TextDecoder().decode(received);
-          const match = text.match(/HTTP\\/1\\.[01] \\d{3} [^\\r\\n]*/);
+          const match = text.match(/HTTP\/1\.[01] \d{3} [^\r\n]*/);
           if (match) finish(undefined, match[0]);
           else if (received.length > 8192) finish(new Error("VLESS_TCP_RESPONSE_INVALID"));
         } catch { finish(new Error("VLESS_TCP_RESPONSE_INVALID")); }
       });
+    socket.send(buildVlessProbePacket(config.username));
+    const statusLine = await statusPromise;
       socket.addEventListener("error", () => finish(new Error("VLESS_WEBSOCKET_ERROR")));
       socket.addEventListener("close", () => finish(new Error("VLESS_WEBSOCKET_CLOSED_BEFORE_HTTP_RESPONSE")));
     });
