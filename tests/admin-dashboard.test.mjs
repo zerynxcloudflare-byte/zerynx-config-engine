@@ -9,7 +9,7 @@ test("admin dashboard is a no-store Persian command center with same-origin API 
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.match(response.headers.get("content-security-policy") || "", /connect-src 'self'/);
   const html = await response.text();
-  for (const text of ["مرکز فرماندهی زرینیکس", "مدیریت اشتراک‌های سایت", "گره‌ها و رادار", "ADMIN_API_TOKEN", "/api/v1/admin/subscriptions"]) {
+  for (const text of ["مرکز فرماندهی زرینیکس", "مدیریت اشتراک‌های سایت", "گره‌ها و رادار", "ADMIN_API_TOKEN", "/api/v1/admin/subscriptions", "/api/v1/admin/events"]) {
     assert.ok(html.includes(text), "missing dashboard content: " + text);
   }
   assert.doesNotMatch(html, /localStorage|sessionStorage/);
