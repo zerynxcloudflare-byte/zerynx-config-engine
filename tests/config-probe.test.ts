@@ -27,3 +27,10 @@ test("probe rejects tampered host, profile path, duplicate profile and invalid b
   assert.throws(()=>normalizeEngineBase("http://"+host),/ENGINE_BASE_URL/);
   assert.throws(()=>normalizeEngineBase("https://user@"+host),/ENGINE_BASE_URL/);
 });
+
+test("probe keeps older valid profiles usable and reports missing modern client hints", () => {
+  const legacy = makeUri("balanced").replace("&fp=chrome", "").replace("&alpn=http%2F1.1", "");
+  const report = validateConfigFeed(btoa(legacy), host);
+  assert.equal(report.valid, true);
+  assert.deepEqual(report.warnings, ["balanced:legacy_client_hints_missing"]);
+});

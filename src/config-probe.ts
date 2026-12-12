@@ -29,6 +29,7 @@ export function validateConfigFeed(encodedFeed: string, engineHost: string) {
   const lines = decoded.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (!lines.length || lines.length > 8) throw new TypeError("INVALID_PROFILE_COUNT");
   const profiles: Array<{ profile_id: string; uuid: string; host: string; port: number }> = [];
+  const warnings: string[] = [];
   const seen = new Set<string>();
   for (const line of lines) {
     const uri = new URL(line);
@@ -37,7 +38,8 @@ export function validateConfigFeed(encodedFeed: string, engineHost: string) {
         Number(uri.port) !== 443 || uri.searchParams.get("encryption") !== "none" ||
         uri.searchParams.get("security") !== "tls" || uri.searchParams.get("sni") !== engineHost.toLowerCase() ||
         uri.searchParams.get("type") !== "ws" || uri.searchParams.get("host") !== engineHost.toLowerCase() ||
-        uri.searchParams.get("fp") !== "chrome" || uri.searchParams.get("alpn") !== "http/1.1") {
+        (uri.searchParams.get("fp") && uri.searchParams.get("fp") !== "chrome") ||
+        (uri.searchParams.get("alpn") && uri.searchParams.get("alpn") !== "http/1.1")) {
       throw new TypeError("INVALID_VLESS_PROFILE_HEADER");
     }
     const inner = new URL(uri.searchParams.get("path") || "", "https://" + engineHost);
@@ -46,12 +48,13 @@ export function validateConfigFeed(encodedFeed: string, engineHost: string) {
         !PROFILE_IDS.has(profileId) || [...inner.searchParams.keys()].some((key) => key !== "profile")) {
       throw new TypeError("INVALID_VLESS_PROFILE_PATH");
     }
+    if (!uri.searchParams.get("fp") || !uri.searchParams.get("alpn")) warnings.push(profileId + ":legacy_client_hints_missing");
     const key = uuid + ":" + profileId;
     if (seen.has(key)) throw new TypeError("DUPLICATE_VLESS_PROFILE");
     seen.add(key);
     profiles.push({ profile_id: profileId, uuid, host: uri.hostname, port: Number(uri.port) });
   }
-  return { valid: true as const, count: profiles.length, profiles };
+  return { valid: true as const, count: profiles.length, profiles, warnings };
 }
 
 async function safeFetch(url: URL, timeoutMs = 5000): Promise<Response> {
