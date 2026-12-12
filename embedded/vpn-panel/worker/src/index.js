@@ -267,7 +267,7 @@ async function failState(env, ip) {
 /* ---------- panel API ---------- */
 function corsHeaders(req, env) {
   const origin = req.headers.get('Origin') || '';
-  const list = (env.ALLOWED_ORIGIN || '').split(',').map((s) => s.trim().replace(/\/$/, '').toLowerCase()).filter(Boolean);
+  const list = (env.ALLOWED_ORIGIN || env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim().replace(/\/$/, '').toLowerCase()).filter(Boolean);
   const h = {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',

@@ -691,7 +691,7 @@ export default {
       const url = new URL(request.url);
       const normalizedPath = url.pathname.replace(/\/+$/, "") || "/";
       if ((normalizedPath === "/panel" || normalizedPath === "/panel/") && request.method === "GET") {
-        return new Response(EMBEDDED_PANEL_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+        return new Response(EMBEDDED_PANEL_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY", "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" } });
       }
       if (normalizedPath === "/panel/assets/logo.svg" && request.method === "GET") {
         return new Response(EMBEDDED_PANEL_LOGO, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" } });

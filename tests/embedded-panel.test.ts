@@ -23,6 +23,7 @@ test("embedded panel UI is path-prefixed and does not depend on the independent 
   assert.ok(html.includes("fetch('/panel'+path"));
   assert.ok(html.includes("/panel/assets/logo.svg"));
   assert.ok(worker.includes("PANEL_BOOTSTRAP_PASSWORD"));
+  assert.ok(worker.includes("env.ALLOWED_ORIGINS"));
   assert.ok(worker.includes("originalPath.startsWith('/panel/')"));
   assert.ok(!worker.includes("CONFIG_ENGINE_ADMIN_TOKEN"));
 });
