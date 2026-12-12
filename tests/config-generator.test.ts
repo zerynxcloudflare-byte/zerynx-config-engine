@@ -16,6 +16,8 @@ test("builds eight unique VLESS WebSocket TLS profiles with validated worker rou
     assert.equal(parsed.searchParams.get("security"), "tls");
     assert.equal(parsed.searchParams.get("type"), "ws");
     assert.equal(parsed.searchParams.get("sni"), host);
+    assert.equal(parsed.searchParams.get("fp"), "chrome");
+    assert.equal(parsed.searchParams.get("alpn"), "http/1.1");
   }
 });
 

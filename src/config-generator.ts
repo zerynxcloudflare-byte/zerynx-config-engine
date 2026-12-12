@@ -48,6 +48,8 @@ export function buildTransportConfigs(
       encryption: "none",
       security: "tls",
       sni: host,
+      fp: "chrome",
+      alpn: "http/1.1",
       type: "ws",
       host,
       path: innerPath.pathname + innerPath.search
@@ -75,6 +77,7 @@ export function validateTransportConfig(
       parsed.hostname !== expectedHost.toLowerCase() || Number(parsed.port) !== expectedPort ||
       parsed.searchParams.get("encryption") !== "none" || parsed.searchParams.get("security") !== "tls" ||
       parsed.searchParams.get("sni") !== expectedHost.toLowerCase() ||
+      parsed.searchParams.get("fp") !== "chrome" || parsed.searchParams.get("alpn") !== "http/1.1" ||
       parsed.searchParams.get("type") !== "ws" || parsed.searchParams.get("host") !== expectedHost.toLowerCase()) {
     throw new Error("GENERATED_CONFIG_HEADER_INVALID");
   }
