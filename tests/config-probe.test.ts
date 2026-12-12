@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeEngineBase, validateConfigFeed } from "../src/config-probe.ts";
+import { normalizeEngineBase, validateConfigFeed, buildVlessProbePacket } from "../src/config-probe.ts";
+import { parseVlessRequest } from "../src/vless-protocol.ts";
 
 const uuid = "9d2c7f70-5d7a-4e7a-9e77-4d8c1f2a3b4c";
 const host = "zerynx-vless-prod.example.workers.dev";
@@ -33,4 +34,14 @@ test("probe keeps older valid profiles usable and reports missing modern client 
   const report = validateConfigFeed(btoa(legacy), host);
   assert.equal(report.valid, true);
   assert.deepEqual(report.warnings, ["balanced:legacy_client_hints_missing"]);
+});
+
+test("probe constructs a valid bounded VLESS TCP request for its fixed test destination", () => {
+  const packet = buildVlessProbePacket(uuid);
+  const parsed = parseVlessRequest(packet);
+  assert.equal(parsed.uuid, uuid);
+  assert.equal(parsed.hostname, "example.com");
+  assert.equal(parsed.port, 80);
+  assert.ok(new TextDecoder().decode(parsed.payload).startsWith("HEAD / HTTP/1.1"));
+  assert.throws(() => buildVlessProbePacket("bad-uuid"), /UUID/);
 });

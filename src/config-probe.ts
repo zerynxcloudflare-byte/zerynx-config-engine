@@ -1,6 +1,7 @@
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TOKEN_RE = /^[A-Za-z0-9_-]{24,160}$/;
 const PROFILE_IDS = new Set(["balanced", "low-latency", "stable", "mobile", "compatibility", "low-overhead", "reconnect", "fallback"]);
+import { parseVlessRequest } from "./vless-protocol";
 
 interface ProbeEnv {
   ENGINE_BASE_URL?: string;
@@ -28,7 +29,7 @@ export function validateConfigFeed(encodedFeed: string, engineHost: string) {
   const decoded = atob(String(encodedFeed || "").trim());
   const lines = decoded.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (!lines.length || lines.length > 8) throw new TypeError("INVALID_PROFILE_COUNT");
-  const profiles: Array<{ profile_id: string; uuid: string; host: string; port: number }> = [];
+  const profiles: Array<{ profile_id: string; uuid: string; host: string; port: number; uri: string }> = [];
   const warnings: string[] = [];
   const seen = new Set<string>();
   for (const line of lines) {
@@ -52,9 +53,87 @@ export function validateConfigFeed(encodedFeed: string, engineHost: string) {
     const key = uuid + ":" + profileId;
     if (seen.has(key)) throw new TypeError("DUPLICATE_VLESS_PROFILE");
     seen.add(key);
-    profiles.push({ profile_id: profileId, uuid, host: uri.hostname, port: Number(uri.port) });
+    profiles.push({ profile_id: profileId, uuid, host: uri.hostname, port: Number(uri.port), uri: line });
   }
   return { valid: true as const, count: profiles.length, profiles, warnings };
+}
+
+export function buildVlessProbePacket(uuid: string): Uint8Array {
+  const normalized = String(uuid || "").toLowerCase().replaceAll("-", "");
+  if (!/^[0-9a-f]{32}$/.test(normalized)) throw new TypeError("INVALID_PROBE_UUID");
+  const uuidBytes = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) uuidBytes[i] = Number.parseInt(normalized.slice(i * 2, i * 2 + 2), 16);
+  const domain = new TextEncoder().encode("example.com");
+  const payload = new TextEncoder().encode("HEAD / HTTP/1.1\\r\\nHost: example.com\\r\\nConnection: close\\r\\n\\r\\n");
+  const packet = new Uint8Array(1 + 16 + 1 + 1 + 2 + 1 + 1 + domain.length + payload.length);
+  let offset = 0;
+  packet[offset++] = 0;
+  packet.set(uuidBytes, offset); offset += 16;
+  packet[offset++] = 0; // no addons
+  packet[offset++] = 1; // TCP
+  packet[offset++] = 0; packet[offset++] = 80;
+  packet[offset++] = 2; // domain address
+  packet[offset++] = domain.length;
+  packet.set(domain, offset); offset += domain.length;
+  packet.set(payload, offset);
+  const parsed = parseVlessRequest(packet);
+  if (parsed.uuid !== uuid || parsed.hostname !== "example.com" || parsed.port !== 80 || parsed.payload.byteLength === 0) {
+    throw new Error("VLESS_PROBE_PACKET_INVALID");
+  }
+  return packet;
+}
+
+async function testVlessTunnel(uri: string, timeoutMs = 7000): Promise<{ ok: true; status_line: string; latency_ms: number }> {
+  const config = new URL(uri);
+  const inner = new URL(config.searchParams.get("path") || "", "https://" + config.hostname);
+  const endpoint = new URL(inner.pathname + inner.search, "https://" + config.hostname);
+  const started = Date.now();
+  const response = await fetch(endpoint.toString(), {
+    method: "GET",
+    headers: { Upgrade: "websocket" },
+    redirect: "error",
+    signal: AbortSignal.timeout(5000)
+  });
+  const socket = (response as Response & { webSocket?: WebSocket | null }).webSocket;
+  if (!response.ok || !socket) throw new Error("VLESS_WEBSOCKET_HANDSHAKE_FAILED_" + response.status);
+  socket.binaryType = "arraybuffer";
+  socket.accept({ allowHalfOpen: true });
+  try {
+    socket.send(buildVlessProbePacket(config.username));
+    const statusLine = await new Promise<string>((resolve, reject) => {
+      let received = new Uint8Array(0);
+      let settled = false;
+      const timer = setTimeout(() => finish(new Error("VLESS_TCP_RESPONSE_TIMEOUT")), timeoutMs);
+      const finish = (error?: Error, value?: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (error) reject(error); else resolve(value || "");
+      };
+      socket.addEventListener("message", async (event: MessageEvent) => {
+        try {
+          const chunk = typeof event.data === "string"
+            ? new TextEncoder().encode(event.data)
+            : event.data instanceof ArrayBuffer
+              ? new Uint8Array(event.data)
+              : new Uint8Array(await (event.data as Blob).arrayBuffer());
+          const combined = new Uint8Array(received.length + chunk.length);
+          combined.set(received); combined.set(chunk, received.length); received = combined;
+          const text = new TextDecoder().decode(received);
+          const match = text.match(/HTTP\\/1\\.[01] \\d{3} [^\\r\\n]*/);
+          if (match) finish(undefined, match[0]);
+          else if (received.length > 8192) finish(new Error("VLESS_TCP_RESPONSE_INVALID"));
+        } catch { finish(new Error("VLESS_TCP_RESPONSE_INVALID")); }
+      });
+      socket.addEventListener("error", () => finish(new Error("VLESS_WEBSOCKET_ERROR")));
+      socket.addEventListener("close", () => finish(new Error("VLESS_WEBSOCKET_CLOSED_BEFORE_HTTP_RESPONSE")));
+    });
+    socket.close(1000, "probe complete");
+    return { ok: true, status_line: statusLine, latency_ms: Date.now() - started };
+  } catch (error) {
+    try { socket.close(1011, "probe failed"); } catch {}
+    throw error;
+  }
 }
 
 async function safeFetch(url: URL, timeoutMs = 5000): Promise<Response> {
@@ -103,13 +182,15 @@ export default {
       if (!feedResponse.ok) return json({ ok: false, stage: "subscription_feed", http_status: feedResponse.status, error: feedResponse.status === 410 ? "SUBSCRIPTION_INACTIVE" : "FEED_UNAVAILABLE" }, 422);
       const feed = await feedResponse.text();
       const report = validateConfigFeed(feed, base.hostname);
+      const tunnel = await testVlessTunnel(report.profiles[0].uri);
       return json({
         ok: true,
-        stage: "issuer_and_feed_validated",
+        stage: "vless_websocket_tcp_smoke_test_passed",
         engine: { status: "healthy", data_plane: health.data_plane || "unknown" },
         configs: report,
-        tunnel_tested: false,
-        note: "This probe validates the live engine, subscription feed and VLESS profile structure. It does not claim that a client-side WebSocket/TCP tunnel has been established."
+        tunnel_test: { ...tunnel, profile_id: report.profiles[0].profile_id, target: "example.com:80" },
+        tunnel_tested: true,
+        note: "A bounded VLESS WebSocket/TCP smoke test completed through the first profile. The small HEAD request is counted as subscription traffic; the remaining profiles share the same endpoint and are structurally validated."
       });
     } catch (error) {
       return json({ ok: false, stage: "probe_failed", error: error instanceof Error ? error.message : "PROBE_FAILED" }, 502);

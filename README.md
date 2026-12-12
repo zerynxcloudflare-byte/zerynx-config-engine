@@ -122,7 +122,7 @@ The standalone Persian ZERYNX-VPN panel is copied into this repository under `em
 
 ## Dedicated configuration probe Worker
 
-A separate, non-deploying probe Worker is defined by `wrangler.probe.toml` and implemented in `src/config-probe.ts`. Configure `ENGINE_BASE_URL` and set the `PROBE_TOKEN` Worker secret before use. `POST /probe` accepts a subscription token and verifies the live engine health endpoint, active subscription feed, VLESS URI headers, TLS/SNI/Host alignment, Chrome fingerprint, HTTP/1.1 ALPN, supported profile path, uniqueness and profile count. It never accepts a caller-supplied target URL. Its response explicitly reports `tunnel_tested: false`: structural/feed validation is not a substitute for an actual client-side WebSocket/TCP tunnel test.
+A separate, non-deploying probe Worker is defined by `wrangler.probe.toml` and implemented in `src/config-probe.ts`. Configure `ENGINE_BASE_URL` and set the `PROBE_TOKEN` Worker secret before use. `POST /probe` accepts a subscription token and verifies the live engine health endpoint, active subscription feed, VLESS URI headers, TLS/SNI/Host alignment, Chrome fingerprint, HTTP/1.1 ALPN, supported profile path, uniqueness and profile count. It never accepts a caller-supplied target URL. After structural validation, it opens a bounded outbound WebSocket to the engine and sends a minimal VLESS TCP `HEAD` request to the fixed public test target `example.com:80`. It reports a tunnel pass only after receiving an HTTP status line. This small probe request is counted as subscription traffic; it never accepts a caller-supplied destination.
 
 ## Runtime verification
 
