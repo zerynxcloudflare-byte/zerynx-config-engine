@@ -112,7 +112,7 @@ export function buildVlessProbePacket(uuid: string): Uint8Array {
   return packet;
 }
 
-async function testVlessTunnel(uri: string, timeoutMs = 7000): Promise<{ ok: true; status_line: string; latency_ms: number }> {
+async function testVlessTunnel(uri: string, targetHost: string, timeoutMs = 4000): Promise<{ ok: true; status_line: string; latency_ms: number }> {
   const config = new URL(uri);
   const inner = new URL(config.searchParams.get("path") || "", "https://" + config.hostname);
   const endpoint = new URL(inner.pathname + inner.search, "https://" + config.hostname);
@@ -167,7 +167,7 @@ async function testVlessTunnel(uri: string, timeoutMs = 7000): Promise<{ ok: tru
       socket.addEventListener("error", () => finish(new Error("VLESS_WEBSOCKET_ERROR")));
       socket.addEventListener("close", () => finish(new Error("VLESS_WEBSOCKET_CLOSED_BEFORE_HTTP_RESPONSE")));
     });
-    socket.send(buildVlessProbePacket(config.username));
+    socket.send(buildVlessProbePacket(config.username, targetHost));
     const statusLine = await statusPromise;
     socket.close(1000, "probe complete");
     return { ok: true, status_line: statusLine, latency_ms: Date.now() - started };
@@ -222,15 +222,25 @@ export default {
       if (!feedResponse.ok) return json({ ok: false, stage: "subscription_feed", http_status: feedResponse.status, error: feedResponse.status === 410 ? "SUBSCRIPTION_INACTIVE" : "FEED_UNAVAILABLE" }, 422);
       const feed = await feedResponse.text();
       const report = validateConfigFeed(feed, base.hostname);
-      const tunnel = await testVlessTunnel(report.profiles[0].uri);
+      const targets = ["www.youtube.com", "google.com", "telegram.org"];
+      const checks: Array<{ target: string; ok: boolean; status_line?: string; latency_ms?: number; error?: string }> = [];
+      for (const target of targets) {
+        try {
+          const result = await testVlessTunnel(report.profiles[0].uri, target, 4000);
+          checks.push({ target, ...result });
+        } catch (error) {
+          checks.push({ target, ok: false, error: error instanceof Error ? error.message : "TARGET_PROBE_FAILED" });
+        }
+      }
+      const reachable = checks.filter((item) => item.ok).length;
       return json({
-        ok: true,
-        stage: "vless_websocket_tcp_smoke_test_passed",
+        ok: reachable > 0,
+        stage: "vless_multi_service_probe_completed",
         engine: { status: "healthy", data_plane: health.data_plane || "unknown" },
         configs: report,
-        tunnel_test: { ...tunnel, profile_id: report.profiles[0].profile_id, target: "example.com:80" },
+        tunnel_test: { profile_id: report.profiles[0].profile_id, transport: "VLESS WebSocket/TCP", targets: checks, reachable, total: checks.length },
         tunnel_tested: true,
-        note: "A bounded VLESS WebSocket/TCP smoke test completed through the first profile. The small HEAD request is counted as subscription traffic; the remaining profiles share the same endpoint and are structurally validated."
+        note: "Checks are bounded HTTP HEAD reachability tests through the VLESS TCP tunnel. They do not measure video throughput, Telegram media delivery, UDP/QUIC, or guarantee access from every client ISP. Probe traffic is counted against the subscription."
       });
     } catch (error) {
       return json({ ok: false, stage: "probe_failed", error: error instanceof Error ? error.message : "PROBE_FAILED" }, 502);
