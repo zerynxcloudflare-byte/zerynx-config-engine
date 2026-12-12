@@ -1,6 +1,6 @@
 // ZERYNX Worker v2.7.1 — panel, API, route intelligence and VLESS/WebSocket relay.
 // Proprietary ZERYNX source. D1 binding: DB. Existing zx_* data is preserved.
-// First login: admin / admin — the panel forces a change immediately.
+// Embedded first login requires PANEL_BOOTSTRAP_PASSWORD; public default credentials are disabled.
 import { connect } from 'cloudflare:sockets';
 import { buildCandidates, normalizeCleanIPs, isAllowedTarget, ENGINE_VERSION, normalizeRouteProfile, routeProfileSettings } from './engine.js';
 import { RESERVE_SQL, REFUND_SQL, DAILY_SQL, START_EXPIRY_SQL, IP_ADMIT_SQL, expiryAtCreation } from './accounting.js';
@@ -720,7 +720,7 @@ async function sub(req, env, url) {
   const poolRoutes = isActive ? await getRoutePool(env) : [];
   const knownRoutes = new Set([...poolRoutes.map(x => x.ip + ':' + x.port), ...configuredIps.map(ip => ip + ':443'), url.hostname + ':443']);
   const discoveredIps = isActive && knownRoutes.size < wanted ? await discoverEdgeIPv4(url.hostname) : [];
-  const routes = selectRouteCandidates(poolRoutes, configuredIps, discoveredIps, wanted);
+  const routes = selectRouteCandidates(poolRoutes, configuredIps, discoveredIps, wanted, u.route_profile);
   const items = isActive
     ? variants(u, url.host, routes)
     : [{ addr: url.host, port: 443, fp: 'chrome', path: '/vless', ed: false, remark: `ZERYNX ${u.name} expired or disabled`, link: `vless://${u.id}@${url.host}:443?encryption=none&security=tls&sni=${url.host}&type=ws&host=${url.host}&path=%2Fvless#${encodeURIComponent('ZERYNX expired or disabled')}` }];

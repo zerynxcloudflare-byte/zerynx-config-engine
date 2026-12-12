@@ -38,7 +38,7 @@ export function normalizeRadarCandidates(input, timestamp = Math.floor(Date.now(
   }
   return out.sort((a,b) => b.score-a.score || a.latency_ms-b.latency_ms).slice(0,RADAR_POOL_LIMIT);
 }
-export function rankRouteCandidates(rows, limit = RADAR_POOL_LIMIT, timestamp = Math.floor(Date.now()/1000)) {
+export function rankRouteCandidates(rows, limit = RADAR_POOL_LIMIT, timestamp = Math.floor(Date.now()/1000), profile = 'balanced') {
   const cap = Math.max(0,Math.min(RADAR_POOL_LIMIT,Math.floor(Number(limit)||0))),seen=new Set();
   return (Array.isArray(rows)?rows:[]).filter(row=>{
     const ip=String(row?.ip||'').trim(),port=Number(row?.port??443),lat=Number(row?.latency_ms);
@@ -52,10 +52,13 @@ export function rankRouteCandidates(rows, limit = RADAR_POOL_LIMIT, timestamp = 
   }).map(row=>{
     const latency=Number(row.latency_ms),age=Math.max(0,timestamp-Number(row.checked_at));
     const fresh=Math.max(0,1-age/RADAR_TTL_SECONDS),stability=Number(row.successes??2)/Number(row.attempts??3);
-    const supplied=Number(row.score),base=Number.isFinite(supplied)?supplied:Math.max(0,1-latency/MAX_LATENCY_MS)*1000;
+    const latencyQuality=Math.max(0,1-Math.min(latency,500)/500);
+    const profileKey=String(profile||'balanced').trim().toLowerCase().replace(/_/g,'-');
+    const weights=profileKey==='low-latency'?[0.72,0.18,0.10]:profileKey==='stable'?[0.20,0.65,0.15]:profileKey==='mobile'?[0.35,0.50,0.15]:profileKey==='weak-network'?[0.30,0.55,0.15]:[0.45,0.40,0.15];
+    const score=Math.round((latencyQuality*1000*weights[0]+stability*1000*weights[1]+fresh*1000*weights[2]+(Number(row.port??443)===443?4:0))*100)/100;
     return {ip:row.ip,port:Number(row.port??443),latency_ms:Math.round(latency),
       successes:Number(row.successes??2),attempts:Number(row.attempts??3),stability_pct:Math.round(stability*100),
-      score:Math.round((base*.75+stability*150+fresh*100)*100)/100,
+      score,
       checked_at:Number(row.checked_at),expires_at:Number(row.expires_at),source:String(row.source||'unknown')};
   }).sort((a,b)=>b.score-a.score||a.latency_ms-b.latency_ms).slice(0,cap);
 }
@@ -64,9 +67,9 @@ export function summarizeRadar(rows,timestamp=Math.floor(Date.now()/1000)){
   return {healthy:ranked.length,median_latency_ms:lat.length?lat[Math.floor(lat.length/2)]:null,
     best_latency_ms:lat[0]??null,expires_at:ranked.length?Math.min(...ranked.map(x=>x.expires_at)):null};
 }
-export function selectRouteCandidates(poolRows,configuredIps,discoveredIps=[],limit=186){
+export function selectRouteCandidates(poolRows,configuredIps,discoveredIps=[],limit=186,profile='balanced'){
   const cap=Math.max(0,Math.min(186,Math.floor(Number(limit)||0)));if(!cap)return [];
-  const pool=rankRouteCandidates(poolRows,RADAR_POOL_LIMIT).map(row=>({...row,verified:true}));
+  const pool=rankRouteCandidates(poolRows,RADAR_POOL_LIMIT,Math.floor(Date.now()/1000),profile).map(row=>({...row,verified:true}));
   const manual=normalizeCleanIPs(configuredIps,100).map(ip=>({ip,port:443,latency_ms:null,score:0,source:'manual',verified:false}));
   const discovered=normalizeCleanIPs(discoveredIps,16).map(ip=>({ip,port:443,latency_ms:null,score:0,source:'dns-discovery',verified:false}));
   const seen=new Set(),out=[];

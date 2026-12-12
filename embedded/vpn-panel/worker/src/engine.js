@@ -3,7 +3,7 @@
  * Builds a bounded, deterministic candidate matrix from validated real addresses.
  * Candidate count never exceeds the actual address × supported-port capacity.
  */
-export const ENGINE_VERSION = '2.7.1';
+export const ENGINE_VERSION = '2.8.0';
 export const ROUTE_PROFILES = Object.freeze({
   balanced: Object.freeze({ interval: 120, tolerance: 50, singboxInterval: '5m' }),
   weak_network: Object.freeze({ interval: 180, tolerance: 100, singboxInterval: '3m' }),
@@ -115,7 +115,7 @@ export function buildCandidates({ user, host, cleanIPs = [], cleanRoutes = [], c
   const id = String(user?.id || '').toLowerCase();
   if (!validUUID(id)) throw new TypeError('Invalid user UUID');
   if (!GENERATOR_STRATEGIES.includes(strategy)) throw new TypeError('Unsupported generation strategy');
-  if (typeof path !== 'string' || !/^\\/[A-Za-z0-9/_-]{1,80}$/.test(path)) throw new TypeError('Invalid transport path');
+  if (typeof path !== 'string' || !/^\/[A-Za-z0-9/_-]{1,80}$/.test(path)) throw new TypeError('Invalid transport path');
   const routes = normalizeCleanRoutes(cleanRoutes), seen = new Set(routes.map(x => x.addr + ':' + x.port));
   for (const ip of normalizeCleanIPs(cleanIPs, 100)) {
     const key = ip + ':443';
