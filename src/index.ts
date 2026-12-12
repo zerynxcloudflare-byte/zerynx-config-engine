@@ -1,4 +1,5 @@
 import { TRANSPORT_PROFILES } from "./transport-profiles";
+import { adminDashboard } from "./admin-dashboard";
 interface Env {
   DB?: D1Database;
   APP_ENV?: string;
@@ -320,6 +321,61 @@ async function upsertNode(request: Request, env: Env): Promise<Response> {
 }
 
 
+async function adminSubscriptions(request: Request, env: Env): Promise<Response> {
+  if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+  const db = dbUnavailable(env); if (db) return db;
+  const url = new URL(request.url);
+  const rawLimit = Number(url.searchParams.get("limit") || 50);
+  const limit = Math.max(1, Math.min(100, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 50));
+  const status = (url.searchParams.get("status") || "").trim().toLowerCase();
+  const query = (url.searchParams.get("q") || "").trim().slice(0, 80);
+  if (status && !["active", "expired", "revoked", "suspended"].includes(status)) return json({ ok: false, error: "INVALID_STATUS_FILTER" }, 400);
+  try {
+    const pattern = query ? "%" + query + "%" : "";
+    const result = await env.DB!.prepare(
+      "SELECT id, user_id, server_code, status, expires_at, quota_bytes, used_bytes, last_usage_at, created_at FROM subscriptions WHERE (? = '' OR status = ?) AND (? = '' OR id LIKE ? OR user_id LIKE ? OR server_code LIKE ?) ORDER BY created_at DESC LIMIT ?"
+    ).bind(status, status, query, pattern, pattern, pattern, limit).all<Record<string, unknown>>();
+    return json({ ok: true, limit, count: result.results?.length || 0, subscriptions: (result.results || []).map(row => ({
+      id: String(row.id), subscription_ref: String(row.id || "").slice(-8), user_ref: String(row.user_id || "").slice(-8),
+      server_code: String(row.server_code || "unknown"), status: String(row.status || "unknown"),
+      expires_at: String(row.expires_at || ""), quota_bytes: row.quota_bytes === null ? null : Number(row.quota_bytes || 0),
+      used_bytes: Number(row.used_bytes || 0), last_usage_at: row.last_usage_at ? String(row.last_usage_at) : null,
+      created_at: String(row.created_at || "")
+    })) });
+  } catch (error) {
+    console.error("ZERYNX_ADMIN_SUBSCRIPTIONS_FAILURE", error instanceof Error ? error.message : String(error));
+    return json({ ok: false, error: "ADMIN_SUBSCRIPTIONS_QUERY_FAILED" }, 503);
+  }
+}
+async function adminNodes(request: Request, env: Env): Promise<Response> {
+  if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+  const db = dbUnavailable(env); if (db) return db;
+  try {
+    const result = await env.DB!.prepare("SELECT id, name, region, enabled, status, last_check_at, last_latency_ms FROM nodes ORDER BY name LIMIT 40").all<Record<string, unknown>>();
+    return json({ ok: true, nodes: result.results || [] });
+  } catch { return json({ ok: false, error: "ADMIN_NODES_QUERY_FAILED" }, 503); }
+}
+async function revokeAdminSubscription(request: Request, env: Env, id: string): Promise<Response> {
+  if (!authorized(request, env.ADMIN_API_TOKEN)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
+  const db = dbUnavailable(env); if (db) return db;
+  if (!/^[A-Za-z0-9_-]{16,80}$/.test(id)) return json({ ok: false, error: "INVALID_SUBSCRIPTION_ID" }, 400);
+  try {
+    const row = await env.DB!.prepare("SELECT id, status FROM subscriptions WHERE id = ? LIMIT 1").bind(id).first<{id:string;status:string}>();
+    if (!row) return json({ ok: false, error: "SUBSCRIPTION_NOT_FOUND" }, 404);
+    const now = new Date().toISOString();
+    await env.DB!.batch([
+      env.DB!.prepare("DELETE FROM client_credentials WHERE subscription_id = ?").bind(id),
+      env.DB!.prepare("DELETE FROM config_profiles WHERE subscription_id = ?").bind(id),
+      env.DB!.prepare("UPDATE subscriptions SET status = 'revoked', updated_at = ? WHERE id = ?").bind(now, id),
+      env.DB!.prepare("INSERT INTO audit_events (id, event_type, subject_id, detail_json) VALUES (?, 'subscription.admin_revoke', ?, ?)").bind(crypto.randomUUID(), id, JSON.stringify({ previous_status: row.status, credentials_removed: true, profiles_removed: true }))
+    ]);
+    return json({ ok: true, id, status: "revoked", credentials_removed: true, profiles_removed: true });
+  } catch (error) {
+    console.error("ZERYNX_ADMIN_REVOKE_FAILURE", error instanceof Error ? error.message : String(error));
+    return json({ ok: false, error: "ADMIN_SUBSCRIPTION_REVOKE_FAILED" }, 503);
+  }
+}
+
 async function createSubscription(request: Request, env: Env, publicRequest = false): Promise<Response> {
   const db=dbUnavailable(env);if(db)return db;
   const body=await readJson(request,env);if(!body)return json({ok:false,error:"INVALID_JSON_OR_BODY_TOO_LARGE"},400);
@@ -576,11 +632,15 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   }
   if (path === "/" && request.method === "GET") {
-    return json({ ok: true, app: "ZERYNX Config Engine", version: "0.2.1", status: "worker-online" });
+    return json({ ok: true, app: "ZERYNX Config Engine", version: "0.3.0", status: "worker-online" });
   }
   if (path === "/api/v1/health" && request.method === "GET") return health(env);
   if (path === "/api/v1/radar" && request.method === "GET") return radar(env);
   if (path === "/api/v1/admin/overview" && request.method === "GET") return adminOverview(request, env);
+  if (path === "/api/v1/admin/subscriptions" && request.method === "GET") return adminSubscriptions(request, env);
+  if (path === "/api/v1/admin/nodes" && request.method === "GET") return adminNodes(request, env);
+  const revokeMatch = path.match(/^\/api\/v1\/admin\/subscriptions\/([A-Za-z0-9_-]+)\/revoke$/);
+  if (revokeMatch && request.method === "POST") return revokeAdminSubscription(request, env, revokeMatch[1]);
   if (path === "/api/v1/capacity" && request.method === "GET") return capacity(env);
   if (path === "/api/v1/admin/nodes" && request.method === "POST") return upsertNode(request, env);
   if (path === "/api/v1/admin/subscriptions" && request.method === "POST") {
@@ -609,6 +669,7 @@ export default {
         const { handleVlessWebSocket } = await import("./vless");
         return await handleVlessWebSocket(request, env);
       }
+      if (normalizedPath === "/admin" && request.method === "GET") return adminDashboard();
       const response = await handle(request, env);
       const headers = new Headers(response.headers);
       for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
