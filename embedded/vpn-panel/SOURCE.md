@@ -1,6 +1,6 @@
 # Embedded ZERYNX-VPN source
 
-Copied from `ZerynxIT/ZERYNX-VPN` main commit `2717850fd214e680a079c4d23fa5dbc3f271c284`.
+Copied from `ZerynxIT/ZERYNX-VPN` main release branch commit `17376d739751cfa9b596671da1b2c55b097f0e51`.
 
 The panel source is vendored in this repository. There is no runtime or build-time checkout of the independent repository. The independent panel continues to be maintained separately.
 
