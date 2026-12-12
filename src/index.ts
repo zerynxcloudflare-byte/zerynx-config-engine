@@ -1,4 +1,5 @@
 import { TRANSPORT_PROFILES } from "./transport-profiles";
+import { buildTransportConfigs } from "./config-generator";
 import { adminDashboard } from "./admin-dashboard";
 interface Env {
   DB?: D1Database;
@@ -438,7 +439,8 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
   const clientUuid=crypto.randomUUID(),tokenHash=await sha256(token),uuidHash=await sha256(clientUuid.toLowerCase());
   const host=new URL(request.url).hostname,tag=({DE:"Germany",GB:"UK",US:"USA",TR:"Türkiye"} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
-  const configUris=TRANSPORT_PROFILES.map((profile)=>"vless://"+clientUuid+"@"+host+":443?encryption=none&security=tls&sni="+encodeURIComponent(host)+"&type=ws&host="+encodeURIComponent(host)+"&path="+encodeURIComponent("/api/v1/connect?profile="+profile.id)+"#ZERYNX-"+tag+"-"+profile.label.replace(/[^A-Za-z0-9]+/g,"-"));
+  const generatedConfigs=buildTransportConfigs(clientUuid,host,TRANSPORT_PROFILES,443);
+  const configUris=generatedConfigs.map((item)=>item.uri);
   // country_code is a legacy column constrained by the original schema to DE/GB.
   // server_code is the authoritative field for all four current plans.
   const countryCode=serverCode==="DE"?"DE":"GB",planCode=plan.quotaGb+"GB";
@@ -452,7 +454,7 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
     await env.DB!.batch(statements);
     const feedUrl="https://zerynx-vless-prod.pite-harry.workers.dev/api/v1/subscriptions/"+token+"/feed";
     const dashboardUrl="https://zerynxit.github.io/subscription.html?token="+token;
-    return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:configUris.length,transport_profiles:TRANSPORT_PROFILES.map(({id,label})=>({id,label})),token},201);
+    return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:configUris.length,config_quality:{validated:true,protocol:"VLESS",transport:"WebSocket + TLS",profiles:generatedConfigs.map(({profile_id,display_name})=>({id:profile_id,name:display_name}))},transport_profiles:TRANSPORT_PROFILES.map(({id,label})=>({id,label})),token},201);
   }catch(error){
     if(publicRequest){
       try{await env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=? AND subscription_id=?").bind(ownerIpHash,id).run();}

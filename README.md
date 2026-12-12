@@ -2,7 +2,7 @@
 
 Independent Cloudflare Worker API for the ZERYNX public Config Center.
 
-This repository contains the Worker control plane, D1 schema, KV namespaces, node radar, subscription metadata and usage accounting. It does **not** pretend that a Worker is a VPN dataplane: a real, authorized VPN node/provisioner must be connected before usable client configurations can be issued.
+This repository contains the Worker control plane, D1 schema, KV namespaces, node radar, subscription metadata and usage accounting. It includes a VLESS-over-WebSocket/TLS TCP relay and a server-side configuration issuer. It does not claim general UDP/QUIC support, a dedicated country exit, or a separately provisioned VPN node where none is configured.
 
 ## Deployment automation
 
@@ -115,7 +115,7 @@ Local development uses `wrangler.toml`; production deployment uses the generated
 
 ## Important production boundary
 
-The current repository is a hardened control-plane foundation. It is not yet a production VPN service: no Cloudflare-native protocol relay, client configuration issuer or authoritative traffic meter is connected. The create-config route intentionally refuses to return fake or non-working configurations. The target architecture is Cloudflare-first and does not assume a separate VPS; however, supported TCP/UDP transports, egress behavior, and country-exit claims must be validated against Cloudflare runtime limits before public launch. The database enforces a maximum of 25 active subscriptions per country, fixed quotas (DE 100 GiB, GB 50 GiB), seven-day validity, and no more than eight profiles per subscription. The public capacity endpoint reports plan availability but does not enable issuance.
+The Worker implements a VLESS WebSocket/TLS TCP relay and issues profile-specific client URIs for that relay. Each URI is structurally validated before it is persisted. This is not a promise of UDP/QUIC support, a dedicated geographic exit, or universally low latency: egress location follows the actual Cloudflare runtime path, and end-to-end availability still depends on the deployed Worker, D1 bindings, runtime limits and client network. The database enforces a maximum of 25 active subscriptions per country, fixed quotas (DE 100 GiB, GB 50 GiB), seven-day validity, and no more than eight profiles per subscription. The public capacity endpoint reports plan availability but does not enable issuance.
 
 
 ## Runtime verification
