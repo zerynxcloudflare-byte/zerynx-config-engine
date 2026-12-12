@@ -1,0 +1,59 @@
+ZERYNX PROPRIETARY SOFTWARE LICENSE
+Copyright (c) 2026 ZERYNX (ZerynxIT). All rights reserved.
+
+This repository and all original source code, designs, documentation, assets,
+configuration, and other materials in it (the "Materials") are proprietary
+and are not released under an open-source license.
+
+1. OWNERSHIP
+All rights, title, and interest in the original Materials belong to ZERYNX
+(ZerynxIT), except for third-party components expressly identified in their
+own license or notice. No ownership is transferred by access to this repository.
+
+2. LIMITED PERSONAL PERMISSION
+Unless a separate written agreement says otherwise, a person who lawfully
+obtains an unmodified copy may view and run it solely for personal,
+non-commercial evaluation. This limited permission is non-exclusive,
+non-transferable, revocable, and does not include public hosting or service
+provision for third parties.
+
+3. STRICT RESTRICTIONS
+Without prior written permission signed by ZERYNX (ZerynxIT), you may not:
+- copy, publish, mirror, redistribute, sublicense, sell, rent, or commercially
+  exploit the Materials or any substantial portion of them;
+- modify, adapt, translate, port, reverse engineer, decompile, or create
+  derivative works from the Materials, except where applicable law prohibits
+  restricting a specific act;
+- deploy, host, operate, or provide the Materials as a service for other users;
+- remove, obscure, alter, or omit copyright, trademark, attribution, or license
+  notices;
+- use ZERYNX names, logos, product identity, or branding to imply endorsement,
+  affiliation, or ownership;
+- use credentials, infrastructure, domains, or accounts belonging to ZERYNX.
+
+4. AUTHORIZED INTERNAL COPIES
+Repositories and mirrors explicitly controlled by ZERYNX are authorized
+internal copies. This clause does not grant mirror, replication, or
+redistribution rights to any third party. All authorized copies must preserve
+this license and the original attribution.
+
+5. THIRD-PARTY MATERIALS
+Third-party dependencies, fonts, libraries, and assets remain subject to
+their own licenses. This license does not override or relicense them. Their
+notices must be preserved where required.
+
+6. NO WARRANTY AND LIMITATION
+THE MATERIALS ARE PROVIDED "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE, TITLE, AND NON-INFRINGEMENT. TO THE MAXIMUM EXTENT PERMITTED BY LAW,
+ZERYNX AND CONTRIBUTORS ARE NOT LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY ARISING FROM THE MATERIALS OR THEIR USE.
+
+7. RESERVATION OF RIGHTS
+All rights not expressly granted in writing are reserved by ZERYNX (ZerynxIT).
+Unauthorized use may result in termination of this permission and any remedies
+available under applicable law.
+
+Repository: https://github.com/ZerynxIT/ZERYNX-VPN
+For written permission, contact the repository owner through the official
+ZERYNX organization channels.
