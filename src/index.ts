@@ -656,7 +656,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   }
   if (path === "/" && request.method === "GET") {
-    return json({ ok: true, app: "ZERYNX Config Engine", version: "0.3.0", status: "worker-online" });
+    return json({ ok: true, app: "ZERYNX Config Engine", version: "0.4.0", status: "worker-online" });
   }
   if (path === "/api/v1/health" && request.method === "GET") return health(env);
   if (path === "/api/v1/radar" && request.method === "GET") return radar(env);

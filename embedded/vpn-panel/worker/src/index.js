@@ -1,4 +1,4 @@
-// ZERYNX Worker v2.7.1 — panel, API, route intelligence and VLESS/WebSocket relay.
+// ZERYNX Worker v2.8.0 — panel, API, route intelligence and VLESS/WebSocket relay.
 // Proprietary ZERYNX source. D1 binding: DB. Existing zx_* data is preserved.
 // Embedded first login requires PANEL_BOOTSTRAP_PASSWORD; public default credentials are disabled.
 import { connect } from 'cloudflare:sockets';
@@ -10,7 +10,7 @@ import { readBoundedJson } from './radar-payload.js';
 import { createBoundedSerialQueue } from './relay-queue.js';
 import { getConfigEngineOverview, listSiteSubscriptions, revokeSiteSubscription } from './control-hub.js';
 
-const VERSION = '2.7.1';
+const VERSION = '2.8.0';
 const KB = 1024, MB = 1048576, GB = 1073741824;
 const DOH = ['https://1.1.1.1/dns-query', 'https://dns.google/dns-query'];
 const IP_WINDOW = 600;
@@ -225,7 +225,7 @@ async function checkLogin(env, u, pw) {
   }
   if (c.def) {
     const bootstrap = String(env.PANEL_BOOTSTRAP_PASSWORD || '');
-    return userOk && bootstrap.length >= 12 && same(enc.encode(pw), enc.encode(bootstrap));
+    return userOk && bootstrap.length >= 8 && same(enc.encode(pw), enc.encode(bootstrap));
   }
   const pwOk = same(enc.encode(derived), enc.encode(c.hash));
   return userOk && pwOk;
