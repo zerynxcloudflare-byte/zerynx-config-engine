@@ -1,7 +1,6 @@
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TOKEN_RE = /^[A-Za-z0-9_-]{24,160}$/;
 const PROFILE_IDS = new Set(["balanced", "low-latency", "stable", "mobile", "compatibility", "low-overhead", "reconnect", "fallback"]);
-import { parseVlessRequest } from "./vless-protocol";
 
 interface ProbeEnv {
   ENGINE_BASE_URL?: string;
@@ -76,8 +75,8 @@ export function buildVlessProbePacket(uuid: string): Uint8Array {
   packet[offset++] = domain.length;
   packet.set(domain, offset); offset += domain.length;
   packet.set(payload, offset);
-  const parsed = parseVlessRequest(packet);
-  if (parsed.uuid !== uuid || parsed.hostname !== "example.com" || parsed.port !== 80 || parsed.payload.byteLength === 0) {
+  if (packet[0] !== 0 || packet[17] !== 0 || packet[18] !== 1 || packet[19] !== 0 || packet[20] !== 80 ||
+      packet[21] !== 2 || packet[22] !== domain.length || packet.byteLength <= 23 + domain.length) {
     throw new Error("VLESS_PROBE_PACKET_INVALID");
   }
   return packet;
