@@ -1,7 +1,5 @@
 import { TRANSPORT_PROFILES } from "./transport-profiles";
 import { buildTransportConfigs } from "./config-generator";
-import { adminDashboard } from "./admin-dashboard";
-import { EMBEDDED_PANEL_HTML, EMBEDDED_PANEL_LOGO } from "./embedded-panel-assets";
 // @ts-ignore -- vendored JavaScript Worker source is bundled with Wrangler.
 interface Env {
   DB?: D1Database;
@@ -696,9 +694,11 @@ export default {
       console.log("ZERYNX_FETCH_ENTRY", request.method, normalizedPath);
       if (normalizedPath === "/__boot") return json({ ok: true, boot: "entrypoint", app: "ZERYNX Config Engine" });
       if ((normalizedPath === "/panel" || normalizedPath === "/panel/") && request.method === "GET") {
+        const { EMBEDDED_PANEL_HTML } = await import("./embedded-panel-assets");
         return new Response(EMBEDDED_PANEL_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY", "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" } });
       }
       if (normalizedPath === "/panel/assets/logo.svg" && request.method === "GET") {
+        const { EMBEDDED_PANEL_LOGO } = await import("./embedded-panel-assets");
         return new Response(EMBEDDED_PANEL_LOGO, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" } });
       }
       if (normalizedPath.startsWith("/panel/api/") || normalizedPath.startsWith("/panel/sub/") ||
@@ -711,7 +711,7 @@ export default {
         const { handleVlessWebSocket } = await import("./vless");
         return await handleVlessWebSocket(request, env);
       }
-      if (normalizedPath === "/admin" && request.method === "GET") return adminDashboard();
+      if (normalizedPath === "/admin" && request.method === "GET") { const { adminDashboard } = await import("./admin-dashboard"); return adminDashboard(); }
       const response = await handle(request, env);
       const headers = new Headers(response.headers);
       for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
