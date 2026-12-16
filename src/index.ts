@@ -616,7 +616,7 @@ async function validateVip(request: Request, env: Env): Promise<Response> {
   if(code.toUpperCase()==="DELETE ALL")return json({ok:true,type:"delete_all"});
   const digest=await sha256(code);
   if(digest==="a1a90343c964f4c58555d5ea78cf5e863d27e989646af0ce5b797904a2c2e8f9")return json({ok:true,type:"unlimited"});
-  if(digest==="1f6a138f8629fe94feff829a4f3037c850b0260b2dbc13262816bf37926caf9")return json({ok:true,type:"expiry_only"});
+  if(digest==="1f6a138f8629fe94feff829a4f3037c850b0260b2dbc13262816bf37926caf9e")return json({ok:true,type:"expiry_only"});
   return json({ok:false,error:"INVALID_VIP_CODE"},400);
 }
 async function deleteAllForIp(request: Request, env: Env): Promise<Response> {
