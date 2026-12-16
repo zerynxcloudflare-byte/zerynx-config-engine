@@ -10,6 +10,8 @@ test("builds eight unique VLESS WebSocket TLS profiles with validated worker rou
   const configs = buildTransportConfigs(uuid, host, TRANSPORT_PROFILES);
   assert.equal(configs.length, 8);
   assert.equal(new Set(configs.map((item) => item.uri)).size, 8);
+  const paths = configs.map((item) => new URL(new URL(item.uri).searchParams.get("path") || "", "https://" + host).pathname);
+  assert.equal(new Set(paths).size, 8, "all eight profiles must have different URL paths");
   for (const item of configs) {
     assert.equal(validateTransportConfig(item.uri, uuid, host, item.profile_id), true);
     const parsed = new URL(item.uri);
@@ -32,6 +34,6 @@ test("rejects a config whose host, transport or profile path was altered", () =>
   const [config] = buildTransportConfigs(uuid, host, TRANSPORT_PROFILES);
   const tampered = config.uri.replace("security=tls", "security=none");
   assert.throws(() => validateTransportConfig(tampered, uuid, host, config.profile_id), /HEADER/);
-  const badPath = config.uri.replace("%2Fapi%2Fv1%2Fconnect", "%2Fwrong");
+  const badPath = config.uri.replace("%2Fapi%2Fv1%2Fconnect%2F", "%2Fwrong%2F");
   assert.throws(() => validateTransportConfig(badPath, uuid, host, config.profile_id), /PATH/);
 });
