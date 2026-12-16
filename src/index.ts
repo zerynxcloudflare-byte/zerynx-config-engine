@@ -1,5 +1,3 @@
-import { TRANSPORT_PROFILES } from "./transport-profiles";
-import { buildTransportConfigs } from "./config-generator";
 // @ts-ignore -- vendored JavaScript Worker source is bundled with Wrangler.
 interface Env {
   DB?: D1Database;
@@ -444,6 +442,8 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const token=crypto.randomUUID().replaceAll("-","")+crypto.randomUUID().replaceAll("-","");
   const clientUuid=crypto.randomUUID(),tokenHash=await sha256(token),uuidHash=await sha256(clientUuid.toLowerCase());
   const host=new URL(request.url).hostname,tag=({DE:"Germany",GB:"UK",US:"USA",TR:"Türkiye"} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
+  const { TRANSPORT_PROFILES } = await import("./transport-profiles");
+  const { buildTransportConfigs } = await import("./config-generator");
   const generatedConfigs=buildTransportConfigs(clientUuid,host,TRANSPORT_PROFILES,443);
   const configUris=generatedConfigs.map((item)=>item.uri);
   // country_code is a legacy column constrained by the original schema to DE/GB.
