@@ -409,7 +409,7 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   if(vipCode.length>128)return json({ok:false,error:"INVALID_VIP_CODE"},400);
   const vipDigest=await sha256(vipCode);
   const vipUnlimited=vipDigest==="a1a90343c964f4c58555d5ea78cf5e863d27e989646af0ce5b797904a2c2e8f9";
-  const vipNoExpiry=vipUnlimited||vipDigest==="1f6a138f8629fe94feff829a4f3037c850b0260b2dbc13262816bf37926caf9";
+  const vipNoExpiry=vipUnlimited||vipDigest==="1f6a138f8629fe94feff829a4f3037c850b0260b2dbc13262816bf37926caf9e";
   if(vipCode&&!vipNoExpiry)return json({ok:false,error:"INVALID_VIP_CODE"},400);
   const rawQuota = body.quota_gb ?? body.plan_gb ?? (/^(\d{1,4})GB$/i.exec(String(body.plan_code || ""))?.[1] ?? null);
   const selectedQuotaGb = rawQuota === null ? basePlan.quotaGb : Number(rawQuota);
