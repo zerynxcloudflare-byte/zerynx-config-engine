@@ -84,7 +84,7 @@ try {
   let routeProbeError = "";
   for (let attempt = 0; attempt < 20; attempt++) {
     try {
-      routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect?probe=" + Date.now() + "-" + attempt, {
+      routeProbe = await fetch(workerBase.replace(/\/+$/, "") + "/api/v1/connect/balanced?probe=" + Date.now() + "-" + attempt, {
         headers: { "cache-control": "no-cache", "pragma": "no-cache" },
         signal: AbortSignal.timeout(10000)
       });
@@ -97,7 +97,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
   assert.equal(routeProbe?.status, 426, "VLESS route must require WebSocket upgrade; last probe: " + routeProbeError);
-  const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect?profile=1";
+  const socketUrl = workerBase.replace(/^https:/, "wss:").replace(/\/+$/, "") + "/api/v1/connect/balanced";
 
   let startedAt = 0;
   let response;
