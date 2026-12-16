@@ -35,20 +35,20 @@ try {
   const availablePlan = capacity.plans.find((plan) => plan.server_code === "DE" && plan.availability === "available") || capacity.plans.find((plan) => plan.availability === "available");
   if (!availablePlan) throw new Error("No server slot is available for subscription smoke test");
   const expectedQuota = availablePlan.quota_gb * 1024 ** 3;
-  assert.deepEqual(capacity.plans.map(p => [p.server_code,p.quota_gb,p.capacity]), [["DE",500,5],["GB",50,5],["US",30,10],["TR",15,20]]);
-  const corsResponse = await fetch(base + "/api/v1/health", { headers: { Origin: "https://zerynxit.github.io" } });
+  assert.deepEqual(capacity.plans.map(p => [p.server_code,p.quota_gb,p.capacity]), [["DE",500,2],["GB",50,5],["US",30,10],["TR",15,20]]);
+  const corsResponse = await fetch(base + "/api/v1/health", { headers: { Origin: "https://zerynxitc.github.io" } });
   assert.equal(corsResponse.status, 200);
-  assert.equal(corsResponse.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
+  assert.equal(corsResponse.headers.get("access-control-allow-origin"), "https://zerynxitc.github.io");
   const preflight = await fetch(base + "/api/v1/configs/create", {
     method: "OPTIONS",
     headers: {
-      Origin: "https://zerynxit.github.io",
+      Origin: "https://zerynxitc.github.io",
       "Access-Control-Request-Method": "POST",
       "Access-Control-Request-Headers": "content-type"
     }
   });
   assert.equal(preflight.status, 204);
-  assert.equal(preflight.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "https://zerynxitc.github.io");
   assert.ok((preflight.headers.get("access-control-allow-methods") || "").includes("POST"));
   assert.ok((preflight.headers.get("access-control-allow-headers") || "").toLowerCase().includes("content-type"));
 
@@ -85,7 +85,7 @@ try {
   assert.equal(created.ok, true);
   assert.equal(created.subscription.quota_bytes, expectedQuota);
   assert.equal(created.subscription.validity_days, 7);
-  assert.ok(created.subscription_url.startsWith("https://zerynxit.github.io/subscription.html?token="));
+  assert.ok(created.subscription_url.startsWith("https://zerynxitc.github.io/subscription.html?token="));
   assert.ok(created.config_uri.startsWith("vless://"));
   assert.equal(created.config_count, 8);
   assert.ok(created.subscription_feed_url.endsWith("/feed"));
@@ -127,7 +127,7 @@ try {
   if (publicPlan.server_code !== "TR") console.log("Türkiye public issuance smoke test skipped because TR capacity is full; testing GB fallback.");
   const invalidVipResponse = await fetch(base + "/api/v1/configs/create", {
     method: "POST",
-    headers: { "content-type": "application/json", Origin: "https://zerynxit.github.io" },
+    headers: { "content-type": "application/json", Origin: "https://zerynxitc.github.io" },
     body: JSON.stringify({ server_code: "GB", vip_code: "invalid-test-code" })
   });
   const invalidVip = await invalidVipResponse.json();
@@ -139,7 +139,7 @@ try {
     headers: {
       "content-type": "application/json",
       "cache-control": "no-cache",
-      Origin: "https://zerynxit.github.io"
+      Origin: "https://zerynxitc.github.io"
     },
     body: JSON.stringify(publicPlan.server_code === "TR" ? { plan_code: "15GB" } : { plan_code: "50GB" }),
     signal: AbortSignal.timeout(10000)
@@ -154,7 +154,7 @@ try {
     console.log("Public issuance smoke test skipped: this runner IP already has an active subscription.");
   } else {
   assert.equal(publicResponse.status, 201, "public config creation must return 201: " + JSON.stringify(publicCreated));
-  assert.equal(publicResponse.headers.get("access-control-allow-origin"), "https://zerynxit.github.io");
+  assert.equal(publicResponse.headers.get("access-control-allow-origin"), "https://zerynxitc.github.io");
   assert.equal(publicCreated.ok, true);
   assert.equal(publicCreated.subscription.server_code, publicPlan.server_code);
   assert.equal(publicCreated.subscription.quota_bytes, publicPlan.quota_gb * 1024 ** 3);
@@ -163,7 +163,7 @@ try {
   assert.equal(publicFeed.status, 200);
   assert.equal(Buffer.from(await publicFeed.text(), "base64").toString("utf8").trim().split(/\r?\n/).length, 8);
   assert.equal(publicCreated.subscription.validity_days, 7);
-  assert.ok(publicCreated.subscription_url.startsWith("https://zerynxit.github.io/subscription.html?token="));
+  assert.ok(publicCreated.subscription_url.startsWith("https://zerynxitc.github.io/subscription.html?token="));
   assert.ok(publicCreated.config_uri.startsWith("vless://"));
   assert.ok(publicCreated.config_uri.includes("@" + workerHost + ":443"));
   const publicTokenHash = createHash("sha256").update(publicCreated.token).digest("hex");
