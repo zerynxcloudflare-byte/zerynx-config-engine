@@ -704,7 +704,7 @@ export default {
           normalizedPath === "/panel/vless" || normalizedPath.startsWith("/panel/vless/")) {
         return await embeddedPanelWorker.fetch(request, env, ctx);
       }
-      if (normalizedPath === "/api/v1/connect") {
+      if (normalizedPath === "/api/v1/connect" || /^\/api\/v1\/connect\/[a-z0-9-]+$/.test(normalizedPath)) {
         const { handleVlessWebSocket } = await import("./vless");
         return await handleVlessWebSocket(request, env);
       }
