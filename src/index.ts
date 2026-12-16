@@ -27,7 +27,7 @@ function json(data: unknown, status = 200, extra: Record<string, string> = {}): 
 }
 
 function getAllowedOrigins(env: Env): string[] {
-  return (env.ALLOWED_ORIGINS || "https://zerynxit.github.io")
+  return (env.ALLOWED_ORIGINS || "https://zerynxitc.github.io")
     .split(",").map((value) => value.trim()).filter(Boolean);
 }
 
@@ -208,12 +208,12 @@ async function capacity(env: Env): Promise<Response> {
     const result = await env.DB!.prepare("SELECT server_code, COUNT(*) AS active_accounts FROM subscriptions WHERE status = 'active' AND expires_at > ? AND (quota_bytes IS NULL OR used_bytes < quota_bytes) GROUP BY server_code").bind(now).all<{server_code:string;active_accounts:number}>();
     const counts = new Map((result.results||[]).map(r=>[r.server_code,Number(r.active_accounts||0)]));
     const plans = [
-      {server_code:"DE",country_code:"DE",name:"Germany",quota_gb:500,capacity:5,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7},
-      {server_code:"GB",country_code:"GB",name:"United Kingdom",quota_gb:50,capacity:5,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7},
-      {server_code:"US",country_code:"US",name:"United States",quota_gb:30,capacity:10,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7},
-      {server_code:"TR",country_code:"TR",name:"Türkiye",quota_gb:15,capacity:20,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7}
+      {server_code:"DE",country_code:"DE",name:"Germany profile",quota_gb:500,capacity:2,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7,egress:"Cloudflare shared edge"},
+      {server_code:"GB",country_code:"GB",name:"United Kingdom profile",quota_gb:50,capacity:5,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7,egress:"Cloudflare shared edge"},
+      {server_code:"US",country_code:"US",name:"United States profile",quota_gb:30,capacity:10,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7,egress:"Cloudflare shared edge"},
+      {server_code:"TR",country_code:"TR",name:"Türkiye profile",quota_gb:15,capacity:20,protocol:"VLESS",transport:"WebSocket + TLS",profile_count:8,validity_days:7,egress:"Cloudflare shared edge"}
     ].map(p=>{const active_accounts=counts.get(p.server_code)||0;return {...p,active_accounts,display_accounts:active_accounts,issuance_enabled:active_accounts<p.capacity,availability:active_accounts<p.capacity?"available":"capacity_reached"};});
-    return json({ok:true,checked_at:now,plans});
+    return json({ok:true,checked_at:now,quota_options_gb:[15,30,50,100,500],routing:{mode:"shared_worker_edge",country_specific_nodes:false},plans});
   } catch { return json({ok:false,error:"CAPACITY_QUERY_FAILED"},503); }
 }
 
@@ -405,14 +405,18 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const requestedPlan=String(body.server_code??body.plan_code??"").trim().toUpperCase();
   const serverCode=({DE:"DE",GERMANY:"DE",GB:"GB",UK:"GB",US:"US",USA:"US","UNITED STATES":"US",TR:"TR",TURKEY:"TR",TURKIYE:"TR","TÜRKIYE":"TR","100GB":"DE","50GB":"GB","30GB":"US","15GB":"TR"} as Record<string,string>)[requestedPlan]||"";
   if(!serverCode)return json({ok:false,error:"INVALID_SERVER",allowed:["DE","GB","US","TR"]},400);
-  const plan=({DE:{name:"Germany",quota:500*1024**3,quotaGb:500},GB:{name:"United Kingdom",quota:50*1024**3,quotaGb:50},US:{name:"United States",quota:30*1024**3,quotaGb:30},TR:{name:"Türkiye",quota:15*1024**3,quotaGb:15}} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
+  const basePlan=({DE:{name:"Germany",quota:500*1024**3,quotaGb:500},GB:{name:"United Kingdom",quota:50*1024**3,quotaGb:50},US:{name:"United States",quota:30*1024**3,quotaGb:30},TR:{name:"Türkiye",quota:15*1024**3,quotaGb:15}} as const)[serverCode as "DE"|"GB"|"US"|"TR"];
   const vipCode=typeof body.vip_code==="string"?body.vip_code.trim():"";
   if(vipCode.length>128)return json({ok:false,error:"INVALID_VIP_CODE"},400);
   const vipDigest=await sha256(vipCode);
   const vipUnlimited=vipDigest==="a1a90343c964f4c58555d5ea78cf5e863d27e989646af0ce5b797904a2c2e8f9";
   const vipNoExpiry=vipUnlimited||vipDigest==="1f6a138f8629fe94feff829a4f3037c850b0260b2dbc13262816bf37926caf9";
   if(vipCode&&!vipNoExpiry)return json({ok:false,error:"INVALID_VIP_CODE"},400);
-  const quotaBytes=vipUnlimited?null:plan.quota,unlimitedExpiry=vipNoExpiry;
+  const rawQuota = body.quota_gb ?? body.plan_gb ?? (/^(\\d{1,4})GB$/i.exec(String(body.plan_code || ""))?.[1] ?? null);
+  const selectedQuotaGb = rawQuota === null ? basePlan.quotaGb : Number(rawQuota);
+  if (!vipNoExpiry && selectedQuotaGb !== basePlan.quotaGb) return json({ok:false,error:"CUSTOM_QUOTA_REQUIRES_VIP_CODE"},403);
+  if (vipNoExpiry && !vipUnlimited && (!Number.isInteger(selectedQuotaGb) || ![15,30,50,100,500].includes(selectedQuotaGb))) return json({ok:false,error:"INVALID_QUOTA_SELECTION",allowed_gb:[15,30,50,100,500]},400);
+  const quotaBytes=vipUnlimited?null:selectedQuotaGb*1024**3,unlimitedExpiry=vipNoExpiry;
   const createdAt=new Date().toISOString();
   const expiresAt=unlimitedExpiry?"9999-12-31T23:59:59.000Z":new Date(Date.now()+7*86400000).toISOString();
   const ownerIp=request.headers.get("CF-Connecting-IP")||"";if(!ownerIp)return json({ok:false,error:"CLIENT_IP_UNAVAILABLE"},503);const ownerIpHash=await sha256("zerynx-owner-ip:"+ownerIp);
@@ -447,7 +451,7 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const configUris=generatedConfigs.map((item)=>item.uri);
   // country_code is a legacy column constrained by the original schema to DE/GB.
   // server_code is the authoritative field for all four current plans.
-  const countryCode=serverCode==="DE"?"DE":"GB",planCode=plan.quotaGb+"GB";
+  const countryCode=serverCode==="DE"?"DE":"GB",planCode=vipUnlimited?"UNLIMITED":selectedQuotaGb+"GB";
   try{
     const statements=[
       env.DB!.prepare("INSERT INTO subscriptions (id,user_id,token_hash,status,expires_at,quota_bytes,used_bytes,country_code,server_code,unlimited_expiry,created_at,owner_ip_hash) VALUES (?,?,?,'active',?,?,0,?,?,?,?,?)").bind(id,userId,tokenHash,expiresAt,quotaBytes,countryCode,serverCode,unlimitedExpiry?1:0,createdAt,ownerIpHash),
@@ -456,9 +460,9 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
       env.DB!.prepare("INSERT INTO audit_events (id,event_type,subject_id,detail_json) VALUES (?,'subscription.created',?,?)").bind(crypto.randomUUID(),id,JSON.stringify({server_code:serverCode,plan_code:planCode,validity_days:unlimitedExpiry?null:7,vip:vipUnlimited?"unlimited":vipNoExpiry?"expiry_only":"none"}))
     ];
     await env.DB!.batch(statements);
-    const feedUrl="https://zerynx-vless-prod.pite-harry.workers.dev/api/v1/subscriptions/"+token+"/feed";
-    const dashboardUrl="https://zerynxit.github.io/subscription.html?token="+token;
-    return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:configUris.length,config_quality:{validated:true,protocol:"VLESS",transport:"WebSocket + TLS",profiles:generatedConfigs.map(({profile_id,display_name})=>({id:profile_id,name:display_name}))},transport_profiles:TRANSPORT_PROFILES.map(({id,label})=>({id,label})),token},201);
+    const feedUrl=new URL("/api/v1/subscriptions/"+token+"/feed",request.url).toString();
+    const dashboardUrl="https://zerynxitc.github.io/subscription.html?token="+token;
+    return json({ok:true,subscription:{id,server_code:serverCode,plan_code:planCode,plan_name:"ZERYNX "+tag+" "+(vipUnlimited?"Unlimited":planCode),quota_gb:vipUnlimited?null:selectedQuotaGb,quota_bytes:quotaBytes,unlimited_expiry:unlimitedExpiry,validity_days:unlimitedExpiry?null:7,expires_at:unlimitedExpiry?null:expiresAt},subscription_url:dashboardUrl,dashboard_url:dashboardUrl,subscription_feed_url:feedUrl,config_uri:configUris[0],config_count:configUris.length,config_quality:{validated:true,protocol:"VLESS",transport:"WebSocket + TLS",profiles:generatedConfigs.map(({profile_id,display_name})=>({id:profile_id,name:display_name}))},transport_profiles:TRANSPORT_PROFILES.map(({id,label})=>({id,label})),token},201);
   }catch(error){
     if(publicRequest){
       try{await env.DB!.prepare("DELETE FROM ip_issue_limits WHERE owner_ip_hash=? AND subscription_id=?").bind(ownerIpHash,id).run();}
@@ -549,7 +553,7 @@ async function subscription(request: Request, env: Env, token: string): Promise<
         node_region: row.node_region,
         country_code: row.country_code,
         server_code: row.server_code,
-        plan_name: ({ DE: "Germany 500GB", GB: "United Kingdom 50GB", US: "United States 30GB", TR: "Türkiye 15GB" } as Record<string,string>)[String(row.server_code || row.country_code)] || "ZERYNX Global",
+        plan_name: "ZERYNX " + (({ DE: "Germany", GB: "United Kingdom", US: "United States", TR: "Türkiye" } as Record<string,string>)[String(row.server_code || row.country_code)] || "Global") + " " + (quota === null ? "Unlimited" : Math.round(quota / 1024**3) + "GB"),
         configs: profiles
       }
     });
