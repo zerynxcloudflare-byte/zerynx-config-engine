@@ -42,8 +42,7 @@ export function buildTransportConfigs(
       throw new TypeError("INVALID_OR_DUPLICATE_PROFILE");
     }
     ids.add(id);
-    const innerPath = new URL("/api/v1/connect", "https://" + host);
-    innerPath.searchParams.set("profile", id);
+    const innerPath = new URL("/api/v1/connect/" + id, "https://" + host);
     const params = new URLSearchParams({
       encryption: "none",
       security: "tls",
@@ -83,8 +82,7 @@ export function validateTransportConfig(
   }
   const inner = new URL(parsed.searchParams.get("path") || "", "https://" + expectedHost);
   if (inner.origin !== "https://" + expectedHost.toLowerCase() ||
-      inner.pathname !== "/api/v1/connect" || inner.searchParams.get("profile") !== expectedProfile ||
-      [...inner.searchParams.keys()].some((key) => key !== "profile")) {
+      inner.pathname !== "/api/v1/connect/" + expectedProfile || inner.search !== "") {
     throw new Error("GENERATED_CONFIG_TRANSPORT_PATH_INVALID");
   }
   return true;
