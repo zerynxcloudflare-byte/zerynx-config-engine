@@ -205,7 +205,6 @@ jobs:
         run: node scripts/smoke-vless.mjs
 
       - name: Test subscription issuance and subscription-link retrieval
-        if: env.WORKER_ADMIN_API_TOKEN != ''
         working-directory: engine
         run: node scripts/smoke-api.mjs
 
