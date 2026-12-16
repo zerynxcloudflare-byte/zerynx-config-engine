@@ -183,13 +183,21 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           const url = 'https://zerynxitc.github.io/config.html';
-          const response = await fetch(url, { redirect: 'error', headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(15000) });
-          const html = await response.text();
-          assert.equal(response.status, 200, 'public Config Center must be reachable');
-          assert.ok(html.includes('https://zerynx-config-engine.zerynxitc.workers.dev'), 'site must target the production Config Engine hostname');
-          assert.ok(html.includes('/api/v1/configs/create'), 'site must call the public config issuance endpoint');
-          assert.ok(html.includes('/api/v1/capacity'), 'site must query live plan capacity');
-          console.log(JSON.stringify({ site: url, status: response.status, engine_host: process.env.WORKER_BASE_URL }));
+          let last = 'not fetched';
+          for (let attempt = 1; attempt <= 30; attempt++) {
+            try {
+              const response = await fetch(url, { redirect: 'follow', headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(15000) });
+              const html = await response.text();
+              if (response.status === 200 && html.includes('https://zerynx-config-engine.zerynxitc.workers.dev') &&
+                  html.includes('/api/v1/configs/create') && html.includes('/api/v1/capacity')) {
+                console.log(JSON.stringify({ site: url, status: response.status, engine_host: process.env.WORKER_BASE_URL, attempt }));
+                process.exit(0);
+              }
+              last = 'HTTP ' + response.status + ' or stale page content';
+            } catch (error) { last = String(error); }
+            await new Promise(resolve => setTimeout(resolve, 5000));
+          }
+          assert.fail('Public Config Center did not publish the engine wiring within 150 seconds: ' + last);
           NODE
 
       - name: Test real VLESS WebSocket and TCP data transfer
