@@ -162,6 +162,8 @@ jobs:
             }
             throw new Error('Worker not ready: ' + last);
           };
+          const boot = await requestJson(base + '/__boot', 'boot');
+          assert.equal(boot.boot, 'entrypoint');
           const root = await requestJson(base, 'root');
           assert.equal(root.ok, true);
           const health = await requestJson(base + '/api/v1/health', 'health');
@@ -219,10 +221,10 @@ jobs:
           sleep 4
           node --input-type=module <<'NODE' || true
           const base = process.env.WORKER_BASE_URL;
-          for (const path of ['/', '/api/v1/health', '/api/v1/capacity', '/api/v1/connect']) {
+          for (const path of ['/__boot', '/', '/api/v1/health', '/api/v1/capacity', '/api/v1/connect']) {
             const response = await fetch(base + path, { headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(8000) });
             const body = await response.text();
-            console.log(JSON.stringify({ path, status: response.status, ray: response.headers.get('cf-ray'), contentType: response.headers.get('content-type'), sample: body.slice(0, 160) }));
+            console.log(JSON.stringify({ path, status: response.status, ray: response.headers.get('cf-ray'), contentType: response.headers.get('content-type'), sample: body.slice(0, 1200) }));
           }
           NODE
           sleep 3
