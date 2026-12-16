@@ -412,7 +412,7 @@ async function createSubscription(request: Request, env: Env, publicRequest = fa
   const vipUnlimited=vipDigest==="a1a90343c964f4c58555d5ea78cf5e863d27e989646af0ce5b797904a2c2e8f9";
   const vipNoExpiry=vipUnlimited||vipDigest==="1f6a138f8629fe94feff829a4f3037c850b0260b2dbc13262816bf37926caf9";
   if(vipCode&&!vipNoExpiry)return json({ok:false,error:"INVALID_VIP_CODE"},400);
-  const rawQuota = body.quota_gb ?? body.plan_gb ?? (/^(\\d{1,4})GB$/i.exec(String(body.plan_code || ""))?.[1] ?? null);
+  const rawQuota = body.quota_gb ?? body.plan_gb ?? (/^(\d{1,4})GB$/i.exec(String(body.plan_code || ""))?.[1] ?? null);
   const selectedQuotaGb = rawQuota === null ? basePlan.quotaGb : Number(rawQuota);
   if (!vipNoExpiry && selectedQuotaGb !== basePlan.quotaGb) return json({ok:false,error:"CUSTOM_QUOTA_REQUIRES_VIP_CODE"},403);
   if (vipNoExpiry && !vipUnlimited && (!Number.isInteger(selectedQuotaGb) || ![15,30,50,100,500].includes(selectedQuotaGb))) return json({ok:false,error:"INVALID_QUOTA_SELECTION",allowed_gb:[15,30,50,100,500]},400);
