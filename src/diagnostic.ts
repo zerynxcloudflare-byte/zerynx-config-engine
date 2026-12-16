@@ -1,9 +1,8 @@
-import type { Env } from "./types";
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Record<string, unknown>, ctx: ExecutionContext): Promise<Response> {
     try {
       const app = await import("./index");
-      return await app.default.fetch(request, env, ctx);
+      return await app.default.fetch(request, env as Parameters<typeof app.default.fetch>[1], ctx);
     } catch (error) {
       const detail = error instanceof Error ? { name: error.name, message: error.message, stack: error.stack } : { message: String(error) };
       console.error("ZERYNX_MODULE_IMPORT_FAILURE", JSON.stringify(detail));
