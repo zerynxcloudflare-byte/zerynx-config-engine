@@ -67,7 +67,9 @@ export async function handleVlessWebSocket(request: Request, env: VlessEnv): Pro
   let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
   let accessTimer: ReturnType<typeof setInterval> | undefined;
   const accessCheckMs = Math.max(1000, Math.min(10000, Number(env.ACCESS_RECHECK_MS) || 3000));
-  const requestedProfile = new URL(request.url).searchParams.get("profile");
+  const requestUrl = new URL(request.url);
+  const pathProfile = requestUrl.pathname.match(/^\/api\/v1\/connect\/([a-z0-9-]+)$/)?.[1] || null;
+  const requestedProfile = pathProfile || requestUrl.searchParams.get("profile");
   const transportProfile = getTransportProfile(requestedProfile);
   const configuredHandshake = Number(env.HANDSHAKE_TIMEOUT_MS || transportProfile.handshakeTimeoutMs);
   const handshakeTimeoutMs = Math.max(3000, Math.min(30000, Number.isFinite(configuredHandshake) ? configuredHandshake : transportProfile.handshakeTimeoutMs));
