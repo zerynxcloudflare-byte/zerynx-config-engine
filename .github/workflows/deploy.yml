@@ -48,12 +48,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: engine/package-lock.json
 
       - name: Install dependencies
         working-directory: engine
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
 
       - name: Type check
         working-directory: engine
