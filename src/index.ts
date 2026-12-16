@@ -3,7 +3,6 @@ import { buildTransportConfigs } from "./config-generator";
 import { adminDashboard } from "./admin-dashboard";
 import { EMBEDDED_PANEL_HTML, EMBEDDED_PANEL_LOGO } from "./embedded-panel-assets";
 // @ts-ignore -- vendored JavaScript Worker source is bundled with Wrangler.
-import embeddedPanelWorker from "../embedded/vpn-panel/worker/src/index.js";
 interface Env {
   DB?: D1Database;
   APP_ENV?: string;
@@ -702,7 +701,8 @@ export default {
       }
       if (normalizedPath.startsWith("/panel/api/") || normalizedPath.startsWith("/panel/sub/") ||
           normalizedPath === "/panel/vless" || normalizedPath.startsWith("/panel/vless/")) {
-        return await embeddedPanelWorker.fetch(request, env, ctx);
+        const panelModule = await import("../embedded/vpn-panel/worker/src/index.js");
+        return await panelModule.default.fetch(request, env, ctx);
       }
       if (normalizedPath === "/api/v1/connect" || /^\/api\/v1\/connect\/[a-z0-9-]+$/.test(normalizedPath)) {
         const { handleVlessWebSocket } = await import("./vless");
