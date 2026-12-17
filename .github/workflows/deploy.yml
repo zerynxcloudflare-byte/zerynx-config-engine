@@ -1,6 +1,12 @@
 name: ZERYNX Config Engine — Provision, Check & Deploy
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'wrangler.template.toml'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
       cf_account_id:
