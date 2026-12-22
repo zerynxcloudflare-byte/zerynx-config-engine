@@ -139,8 +139,8 @@ jobs:
             if (!enable.ok || !enablePayload.success || !enablePayload.result?.enabled) throw new Error('Unable to enable Worker workers.dev route: ' + JSON.stringify(enablePayload.errors || enable.status));
           }
           const workerBase = 'https://zerynx-config-engine.' + actual + '.workers.dev';
-          appendFileSync(process.env.GITHUB_ENV, 'WORKER_BASE_URL=' + workerBase + '\\n');
-          appendFileSync(process.env.GITHUB_OUTPUT, 'worker_base_url=' + workerBase + '\\n');
+          appendFileSync(process.env.GITHUB_ENV, 'WORKER_BASE_URL=' + workerBase + '\n');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'worker_base_url=' + workerBase + '\n');
           console.log(JSON.stringify({ account_subdomain: actual, worker_base: workerBase }));
           NODE
 
