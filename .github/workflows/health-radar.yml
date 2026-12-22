@@ -26,7 +26,7 @@ jobs:
           node --input-type=module <<'NODE'
           import { appendFileSync } from 'node:fs';
           const base = process.env.WORKER_URL.replace(/\/$/, '');
-          const paths = ['/', '/api/v1/health', '/api/v1/capacity', '/api/v1/radar'];
+          const paths = ['/__boot', '/', '/api/v1/health', '/api/v1/capacity', '/api/v1/radar'];
           const results = [];
           for (const path of paths) {
             const started = Date.now();
@@ -45,15 +45,19 @@ jobs:
                 cloudflare_error: /error 1101|1101/i.test(body) ? '1101' : null,
                 error: payload?.error || null,
                 database: payload?.database || null,
-                schema: payload?.schema || null
+                schema: payload?.schema || null,
+                cf_ray: response.headers.get('cf-ray'),
+                content_type: response.headers.get('content-type'),
+                body_sample: body.slice(0, 500)
               });
             } catch (error) {
               results.push({ path, status: 0, latency_ms: Date.now() - started, ok: false, error: String(error?.message || error).slice(0, 180) });
             }
           }
+          const boot = results.find(x => x.path === '/__boot');
           const root = results.find(x => x.path === '/');
           const health = results.find(x => x.path === '/api/v1/health');
-          const healthy = !!root?.ok && !!health?.ok && health.database === 'connected' && health.schema === 'ready';
+          const healthy = !!boot?.ok && !!root?.ok && !!health?.ok && health.database === 'connected' && health.schema === 'ready';
           appendFileSync(process.env.GITHUB_OUTPUT, 'healthy=' + String(healthy) + '\n');
           appendFileSync(process.env.GITHUB_OUTPUT, 'report=' + JSON.stringify(results).replace(/[\r\n]/g, '') + '\n');
           console.log(JSON.stringify({ worker: base, healthy, probes: results }, null, 2));

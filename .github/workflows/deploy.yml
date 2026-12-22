@@ -1,31 +1,24 @@
 name: ZERYNX Config Engine — Provision, Check & Deploy
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/**'
-      - 'wrangler.template.toml'
-      - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
       cf_account_id:
-        description: Optional Cloudflare Account ID (auto-detected when empty)
-        required: false
-        type: string
-  workflow_call:
-    inputs:
-      cf_account_id:
-        description: Optional Cloudflare Account ID (auto-detected when empty)
-        required: false
-        type: string
-    secrets:
-      CF_API_TOKEN:
+        description: Explicit Cloudflare Account ID for the target account
         required: true
-      WORKER_ADMIN_API_TOKEN:
-        required: false
-      WORKER_USAGE_INGEST_TOKEN:
-        required: false
+        type: string
+      workers_dev_subdomain:
+        description: Existing workers.dev subdomain configured on the target account
+        required: true
+        type: string
+      confirm_production_deploy:
+        description: Type yes in the selection to authorize production deployment
+        required: true
+        type: choice
+        options:
+          - no
+          - yes
+        default: no
 
 permissions:
   contents: read
@@ -36,6 +29,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: inputs.confirm_production_deploy == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -67,20 +61,16 @@ jobs:
         working-directory: engine
         run: npm test
 
-      - name: Resolve Cloudflare account ID
+      - name: Validate explicit Cloudflare account and token
         env:
           CF_ACCOUNT_ID_INPUT: ${{ inputs.cf_account_id }}
         run: |
           set -euo pipefail
-          test -n "$CF_API_TOKEN" || { echo "::error::Missing CF_API_TOKEN secret. The calling site workflow must pass CLOUDFLARE_API_TOKEN."; exit 1; }
-          ACCOUNT_ID="$CF_ACCOUNT_ID_INPUT"
-          if [ -z "$ACCOUNT_ID" ]; then
-            ACCOUNTS=$(curl -fsS -H "Authorization: Bearer $CF_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts?per_page=50")
-            ACCOUNT_ID=$(echo "$ACCOUNTS" | jq -r '.result[0].id // empty')
-          fi
-          test -n "$ACCOUNT_ID" || { echo "::error::No Cloudflare account is visible to this token."; exit 1; }
+          test -n "$CF_API_TOKEN" || { echo "::error::Missing CF_API_TOKEN secret."; exit 1; }
+          ACCOUNT_ID="$(printf '%s' "$CF_ACCOUNT_ID_INPUT" | tr '[:upper:]' '[:lower:]' | xargs)"
+          [[ "$ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]] || { echo "::error::CF_ACCOUNT_ID must be the 32-character ID of the intended Cloudflare account."; exit 1; }
           echo "CF_ACCOUNT_ID=$ACCOUNT_ID" >> "$GITHUB_ENV"
-          echo "Cloudflare account resolved."
+          echo "Explicit Cloudflare account ID validated; account enumeration is disabled."
 
       - name: Provision D1 and KV resources
         working-directory: engine
@@ -104,35 +94,37 @@ jobs:
           export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"
           npx wrangler deploy --config wrangler.toml
 
-      - name: Verify and enable the production workers.dev route
+      - name: Verify the target account workers.dev route
         id: route
+        env:
+          CF_WORKERS_DEV_SUBDOMAIN_INPUT: ${{ inputs.workers_dev_subdomain }}
         run: |
           node --input-type=module <<'NODE'
           import { appendFileSync } from 'node:fs';
           const accountId = process.env.CF_ACCOUNT_ID;
           const token = process.env.CF_API_TOKEN;
+          const expected = String(process.env.CF_WORKERS_DEV_SUBDOMAIN_INPUT || '').trim().toLowerCase();
+          if (!/^[a-z0-9-]{3,63}$/.test(expected)) throw new Error('Invalid workers.dev subdomain input.');
           const apiBase = 'https://api.cloudflare.com/client/v4/accounts/' + accountId;
-          async function api(path, method = 'GET', body) {
-            const response = await fetch(apiBase + path, {
-              method,
-              headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-              ...(body ? { body: JSON.stringify(body) } : {})
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok || !data.success) throw new Error('Cloudflare route API failed: ' + JSON.stringify(data.errors || response.status));
-            return data.result;
-          }
-          let account = await api('/workers/subdomain');
-          if (!account.subdomain) account = await api('/workers/subdomain', 'PUT', { subdomain: 'zerynxitc' });
-          if (account.subdomain !== 'zerynxitc') throw new Error('Unexpected workers.dev subdomain: ' + account.subdomain + '. The site API hostname must match the account subdomain.');
+          const response = await fetch(apiBase + '/workers/subdomain', { headers: { authorization: 'Bearer ' + token } });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || !payload.success) throw new Error('Unable to read workers.dev subdomain: ' + JSON.stringify(payload.errors || response.status));
+          const actual = String(payload.result?.subdomain || '').toLowerCase();
+          if (!actual) throw new Error('The target account has no workers.dev subdomain yet. Configure it in Cloudflare Dashboard first; this workflow will not claim or rename one automatically.');
+          if (actual !== expected) throw new Error('workers.dev subdomain mismatch. Expected ' + expected + ', account currently uses ' + actual + '.');
           const scriptPath = '/workers/scripts/zerynx-config-engine/subdomain';
-          let script = await api(scriptPath);
-          if (!script.enabled) script = await api(scriptPath, 'POST', { enabled: true, previews_enabled: false });
-          if (!script.enabled) throw new Error('Production Worker workers.dev route is disabled');
-          const workerBase = 'https://zerynx-config-engine.' + account.subdomain + '.workers.dev';
-          appendFileSync(process.env.GITHUB_ENV, 'WORKER_BASE_URL=' + workerBase + '\n');
-          appendFileSync(process.env.GITHUB_OUTPUT, 'worker_base_url=' + workerBase + '\n');
-          console.log(JSON.stringify({ account_subdomain: account.subdomain, script_workers_dev_enabled: script.enabled, worker_base: workerBase }));
+          const routeResponse = await fetch(apiBase + scriptPath, { headers: { authorization: 'Bearer ' + token } });
+          const routePayload = await routeResponse.json().catch(() => ({}));
+          if (!routeResponse.ok || !routePayload.success) throw new Error('Unable to inspect Worker workers.dev route: ' + JSON.stringify(routePayload.errors || routeResponse.status));
+          if (!routePayload.result?.enabled) {
+            const enable = await fetch(apiBase + scriptPath, { method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true, previews_enabled: false }) });
+            const enablePayload = await enable.json().catch(() => ({}));
+            if (!enable.ok || !enablePayload.success || !enablePayload.result?.enabled) throw new Error('Unable to enable Worker workers.dev route: ' + JSON.stringify(enablePayload.errors || enable.status));
+          }
+          const workerBase = 'https://zerynx-config-engine.' + actual + '.workers.dev';
+          appendFileSync(process.env.GITHUB_ENV, 'WORKER_BASE_URL=' + workerBase + '\\n');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'worker_base_url=' + workerBase + '\\n');
+          console.log(JSON.stringify({ account_subdomain: actual, worker_base: workerBase }));
           NODE
 
       - name: Configure optional Worker secrets
@@ -196,7 +188,7 @@ jobs:
             try {
               const response = await fetch(url, { redirect: 'follow', headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(15000) });
               const html = await response.text();
-              if (response.status === 200 && html.includes('https://zerynx-config-engine.zerynxitc.workers.dev') &&
+              if (response.status === 200 && html.includes(process.env.WORKER_BASE_URL) &&
                   html.includes('/api/v1/configs/create') && html.includes('/api/v1/capacity')) {
                 console.log(JSON.stringify({ site: url, status: response.status, engine_host: process.env.WORKER_BASE_URL, attempt }));
                 process.exit(0);
