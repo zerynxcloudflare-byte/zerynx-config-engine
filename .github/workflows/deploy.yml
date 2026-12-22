@@ -72,6 +72,23 @@ jobs:
           echo "CF_ACCOUNT_ID=$ACCOUNT_ID" >> "$GITHUB_ENV"
           echo "Explicit Cloudflare account ID validated; account enumeration is disabled."
 
+      - name: Preflight target workers.dev subdomain before resource creation
+        env:
+          CF_WORKERS_DEV_SUBDOMAIN_INPUT: ${{ inputs.workers_dev_subdomain }}
+        run: |
+          node --input-type=module <<'NODE'
+          const accountId = process.env.CF_ACCOUNT_ID;
+          const token = process.env.CF_API_TOKEN;
+          const expected = String(process.env.CF_WORKERS_DEV_SUBDOMAIN_INPUT || '').trim().toLowerCase();
+          const response = await fetch('https://api.cloudflare.com/client/v4/accounts/' + accountId + '/workers/subdomain', { headers: { authorization: 'Bearer ' + token } });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || !payload.success) throw new Error('Cannot verify target account workers.dev subdomain: ' + JSON.stringify(payload.errors || response.status));
+          const actual = String(payload.result?.subdomain || '').toLowerCase();
+          if (!actual) throw new Error('Configure workers.dev subdomain on the target account in Cloudflare Dashboard before deployment.');
+          if (actual !== expected) throw new Error('Target account workers.dev subdomain mismatch: expected ' + expected + ', got ' + actual + '. No resources were created.');
+          console.log('Target account and workers.dev subdomain verified before resource creation.');
+          NODE
+
       - name: Provision D1 and KV resources
         working-directory: engine
         run: node scripts/provision-cloudflare.mjs
